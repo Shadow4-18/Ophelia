@@ -592,7 +592,8 @@ class MemoryStore:
             )
             rows = await cursor.fetchall()
         return [
-            {"role": row["role"], "content": row["content"], "channel": channel}
+            {"role": row["role"], "content": row["content"], "channel": channel,
+             "created_at": row["created_at"]}
             for row in reversed(rows)
         ]
 

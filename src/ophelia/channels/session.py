@@ -871,6 +871,30 @@ class ChannelSession:
         # Event-driven will: after a chat turn, stir consciousness soon so
         # she can react/impulse without waiting for the full clock interval.
         spawn(self._wake_after_chat(), name="wake_after_chat")
+        self._schedule_followup_scan(turn.channel, turn.is_owner)
+
+    def _schedule_followup_scan(self, channel: str, is_owner: bool) -> None:
+        """Once this conversation has been quiet a while, note what's worth
+        checking back on with them (mind/followups). Each new message pushes
+        it back, so it runs once per stretch of talking."""
+        if not channel or channel == "consciousness":
+            return
+        from ophelia.mind import followups
+
+        tasks = self.__dict__.setdefault("_followup_scans", {})
+        old = tasks.pop(channel, None)
+        if old is not None and not old.done():
+            old.cancel()
+
+        async def later() -> None:
+            await asyncio.sleep(followups.QUIET_S)
+            tasks.pop(channel, None)
+            try:
+                await followups.scan(self.agent, channel, is_owner=is_owner)
+            except Exception as e:
+                log.debug("followups.scan_error", error=str(e))
+
+        tasks[channel] = spawn(later(), name="followup_scan")
 
     def _maybe_follow_through(self, channel: str, out: str, **plumbing) -> None:
         """She ended on "give me thirty seconds" / "I'll do it properly" and

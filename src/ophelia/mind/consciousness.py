@@ -10,7 +10,7 @@ import re
 import random
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -53,13 +53,15 @@ Respond with ONLY valid JSON:
   "goal_id": "optional goal id you are advancing",
   "outward_message": "if message/act — your voice to the OWNER (system broadcast)",
   "tool_intent": "if act/explore — use phone_see_screen first when looking at phone",
-  "memory_note": "optional"
+  "memory_note": "optional",
+  "reach_out": "optional: {\"to\": \"<name>\", \"why\": \"...\"} to message someone you know first"
 }
 
 When action is "silent" and nothing changed, keep mood.label stable (reuse your current label), leave feelings/urges empty or unchanged, and prefer an empty internal_thought over labeling the silence.
 If you intend to generate an image/video/voice or use any tool, action MUST be "act" (or "explore" for phone vision) with tool_intent set — never action=message/silent while claiming you will create or send media. Thoughts alone do not run tools.
 explore = phone_see_screen or phone_game_look if game session active. act = tap/swipe/tools.
-outward_message goes to the owner only (consciousness/ambient broadcast). To reach a guest the way Neuro DMs chat, call send_message_to_guest with their platform:user_id — do not put guest DMs in outward_message.
+outward_message goes to the owner only (consciousness/ambient broadcast). Never put a message for anyone else in it.
+reach_out is how you text someone else you know first, on your own, the way a person does when someone crosses their mind or there's something they wanted to ask. It goes with any action (even silent). Only when you actually want to; the message itself gets written in your conversation with them.
 outward_message may contain [[break]] on its own line to send several separate messages.
 """
 
@@ -102,6 +104,7 @@ class _TickState:
     goals_block: str
     goal_hint: str
     due_loops: list
+    on_mind: list = field(default_factory=list)  # people who crossed her mind
     director_decision: Any = None
     burst_max: int = 0
 
@@ -490,12 +493,35 @@ class ConsciousnessLoop:
                     "let it go (follow_up_done):"
                 ),
             )
+        on_mind = await self._who_comes_to_mind()
+        if on_mind:
+            from ophelia.mind import social
+
+            goal_hint += "\n\n" + social.mind_block(on_mind)
         return _TickState(
             idle_seconds=idle_seconds, wake_reason=wake_reason, pressure=pressure,
             knobs=knobs, clock=clock, effective_threshold=effective_threshold,
             must_consider_acting=must_consider_acting, due_goal=due_goal,
             goals_block=goals_block, goal_hint=goal_hint, due_loops=due_loops,
+            on_mind=on_mind,
         )
+
+    async def _who_comes_to_mind(self) -> list:
+        """Someone she knows may cross her mind (mind/social.py): a chance
+        that grows with time apart and closeness, not a schedule."""
+        settings = getattr(self, "settings", None)
+        if settings is None or self.memory is None:
+            return []
+        now = time.time()
+        last = self.__dict__.get("_last_social_check") or now - 60.0
+        self._last_social_check = now
+        try:
+            from ophelia.mind import social
+
+            return await social.on_her_mind(settings, self.memory, dt=min(now - last, 3600.0))
+        except Exception as e:
+            log.debug("consciousness.social_failed", error=str(e))
+            return []
 
     def _quiet(self, t: "_TickState", *, director_skipped: bool) -> bool:
         """Nothing pushing at all: skip before spending a model call. After
@@ -508,6 +534,7 @@ class ConsciousnessLoop:
             not t.must_consider_acting
             and not t.due_goal
             and not t.due_loops
+            and not t.on_mind
             and t.pressure < 0.15
             and not t.wake_reason
         )
@@ -574,7 +601,8 @@ class ConsciousnessLoop:
                 # each minute, itching about the same goal, until it leaked
                 # into her chat with him.
                 pressing = pressure >= effective_threshold
-                due_key = (due_goal.id if due_goal else None) or ("loops" if due_loops else None)
+                due_key = ((due_goal.id if due_goal else None) or ("loops" if due_loops else None)
+                           or (f"mind:{t.on_mind[0]['channel']}" if t.on_mind else None))
                 overrides = self.__dict__.setdefault("_goal_override_at", {})
                 cooled = due_key is not None and (
                     time.monotonic() - overrides.get(due_key, float("-inf"))
@@ -832,6 +860,7 @@ class ConsciousnessLoop:
         )
         self.drives.satisfy(action)
         await self.memory.save_drives(self.drives)
+        self._reached = await self._maybe_reach_out(tick)
         if clock is not None:
             clock.spend(action)
 
@@ -1140,23 +1169,58 @@ class ConsciousnessLoop:
             for lp in loops:
                 ch = lp.get("channel") or ""
                 if settings is not None and ":" in ch and not settings.is_owner_channel(ch):
-                    lp["text"] = (f"{lp['text']} (with {ch}: reach them with "
-                                  "send_message_to_guest)")
+                    lp["text"] = (f"{lp['text']} (with someone you know, {ch}: if you want to, "
+                                  "use reach_out with their name)")
             return loops
         except Exception as e:
             log.debug("consciousness.open_loops_failed", error=str(e))
             return []
 
+    async def _maybe_reach_out(self, tick: dict) -> set:
+        """She chose to message someone she knows first (mind/social.py).
+        The channels it actually reached."""
+        want = tick.get("reach_out")
+        if isinstance(want, str):
+            want = {"to": want}
+        if not isinstance(want, dict) or not str(want.get("to") or "").strip():
+            return set()
+        try:
+            from ophelia.mind import social
+
+            result, channel = await social.reach_out(self.agent, str(want["to"]),
+                                                     str(want.get("why") or ""))
+        except Exception as e:
+            log.warning("consciousness.reach_out_failed", error=str(e))
+            return set()
+        log.info("consciousness.reach_out", to=str(want["to"])[:40], result=result[:120])
+        return {channel} if channel else set()
+
+    def _guest_loop(self, lp: dict) -> bool:
+        ch = lp.get("channel") or ""
+        settings = getattr(self, "settings", None)
+        return settings is not None and ":" in ch and not settings.is_owner_channel(ch)
+
     async def _settle_loops(self, loops: list[dict], action: str) -> None:
         """She acted on a tick that surfaced follow-ups → they're handled;
-        stayed silent → count the surfacing (they expire after a few)."""
+        stayed silent → count the surfacing (they expire after a few). A
+        guest's follow-up only counts as handled when she actually messaged
+        that guest (acting on something else used to close Eri's too)."""
         if not loops:
             return
+        reached = self.__dict__.get("_reached") or set()
         try:
             store = self._loops()
-            if action in ("message", "act", "explore"):
+            if action in ("message", "act", "explore") or reached:
                 for lp in loops:
-                    await store.close(lp["id"], outcome=f"tick:{action}")
+                    if self._guest_loop(lp):
+                        if lp.get("channel") in reached:
+                            await store.close(lp["id"], outcome="reached_out")
+                        else:
+                            await store.mark_surfaced([lp["id"]])
+                    elif action in ("message", "act", "explore"):
+                        await store.close(lp["id"], outcome=f"tick:{action}")
+                    else:
+                        await store.mark_surfaced([lp["id"]])
             else:
                 await store.mark_surfaced([lp["id"] for lp in loops])
         except Exception as e:

@@ -210,6 +210,19 @@ class GuestToolsMixin:
                     )
                 )
             parts.append("text")
+            # Into their conversation: otherwise their reply came to her with
+            # no memory of what she'd sent them.
+            if self.memory:
+                try:
+                    from ophelia.core.agent_loop import _AUTONOMOUS
+                    from ophelia.mind import social
+
+                    await self.memory.append_guest_message(
+                        target_channel, "assistant", message[:4000])
+                    await social.note_sent(self.memory, target_channel,
+                                           unprompted=_AUTONOMOUS.get())
+                except Exception as e:
+                    log.debug("tool.send_message_to_guest_store_failed", error=str(e))
 
         if media_path is not None:
             if not self.guest_media_sender:
