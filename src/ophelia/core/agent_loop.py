@@ -1180,6 +1180,14 @@ class AgentLoop:
             )
         if is_owner and text and not _AUTONOMOUS.get():
             await self._after_owner_turn(channel, user_text, text)
+        elif not is_owner and text and not _AUTONOMOUS.get() and self.memory:
+            # Promises to guests are follow-ups too ("I'll ask you tomorrow").
+            try:
+                from ophelia.mind.open_loops import OpenLoops
+
+                await OpenLoops(self.memory.db_path).capture_promises(channel, text)
+            except Exception as e:
+                log.debug("open_loops.guest_capture_failed", error=str(e))
         return text
 
     async def record_spoken(self, channel: str, text: str, *, kind: str) -> None:

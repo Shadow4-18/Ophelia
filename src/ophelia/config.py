@@ -783,6 +783,17 @@ class Settings(BaseSettings):
         ),
     )
     max_spontaneous_per_hour: int = Field(default=20, alias="OPHELIA_MAX_SPONTANEOUS_PER_HOUR")
+    # Reaching out to guests on her own (mind/social.py): on | friends | off.
+    guest_outreach: str = Field(
+        default="on",
+        alias="OPHELIA_GUEST_OUTREACH",
+        description="on: anyone she's talked to can cross her mind; friends: only friends; off",
+    )
+    guest_outreach_quiet: str = Field(
+        default="23-9",
+        alias="OPHELIA_GUEST_OUTREACH_QUIET",
+        description="Hours (her local time) she won't message guests first, e.g. 23-9",
+    )
     quiet_hours: str = Field(
         default="",
         alias="OPHELIA_QUIET_HOURS",
