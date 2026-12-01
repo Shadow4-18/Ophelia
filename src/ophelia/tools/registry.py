@@ -654,7 +654,8 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ApkToolsMix
             guest_caps.record(self.settings, self._current_sender_channel or "", name,
                               result if isinstance(result, str) else str(result))
         self._remember_doing(name, args, result)
-        if name.startswith(("generate_", "text_to_speech", "send_file")):
+        if name.startswith(("generate_", "text_to_speech", "send_file", "send_message_to_guest",
+                            "relay_to_owner")):
             try:
                 self._doing_results.append((name, str(result)[:400]))
             except Exception as _err:

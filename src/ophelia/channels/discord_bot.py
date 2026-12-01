@@ -707,7 +707,8 @@ class DiscordGateway:
             if ok:
                 await self.session.log_outgoing(
                     channel=f"discord:{user_id}",
-                    text=caption or f"[media] {Path(path).name}",
+                    text=caption,
+                    media_path=Path(path),
                 )
             return ok
         except Exception as e:

@@ -134,7 +134,7 @@ def claimed_delivery(reply: str, owner_text: str = "") -> str:
 
 
 _OK_RESULT = re.compile(r"image saved to|saved to |sent to the user|^pending:|audio saved|"
-                        r"video saved|^sent file", re.I | re.M)
+                        r"video saved|^sent file|^sent to |^delivered to ", re.I | re.M)
 
 
 def delivery_status(doing_results: list[tuple[str, str]] | None, delivered: int = 0,

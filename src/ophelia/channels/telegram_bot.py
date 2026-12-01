@@ -959,9 +959,13 @@ class TelegramGateway:
                 kind=kind,
                 path=str(p),
             )
+            # With the file itself, so the Discord log shows the picture,
+            # not just its caption.
             await self.session.log_outgoing(
                 channel=f"telegram:{user_id}",
-                text=cap or f"[media] {p.name}",
+                text=cap,
+                media_path=p,
+                media_kind=kind,
             )
             return True
         except Exception as e:
@@ -1061,6 +1065,36 @@ class TelegramGateway:
         )
         return await describe_image_file(self.settings, path, question=question)
 
+    ALBUM_QUIET_S = 1.5
+
+    async def _album(self, update: Update, path: Path, caption: str) -> list:
+        """Telegram delivers an album as one message per photo, the caption on
+        only one of them. Each became its own turn, so she sent three photos
+        to a guest one by one and told him only one had come through. Photos
+        of one album are gathered into a single turn: the first photo's
+        handler waits until the album stops growing and gets them all; the
+        rest return []."""
+        gid = getattr(update.message, "media_group_id", None)
+        if not gid:
+            return [(path, caption)]
+        key = (update.effective_user.id, gid)
+        albums = self.__dict__.setdefault("_albums", {})
+        entry = albums.get(key)
+        if entry is not None:
+            entry["items"].append((path, caption))
+            entry["last"] = time.monotonic()
+            return []
+        albums[key] = entry = {"items": [(path, caption)], "last": time.monotonic()}
+        while time.monotonic() - entry["last"] < self.ALBUM_QUIET_S:
+            await asyncio.sleep(0.25)
+        albums.pop(key, None)
+        log.info("telegram.album", user=key[0], photos=len(entry["items"]))
+        def msg_id(item) -> int:
+            digits = item[0].stem.rsplit("_", 1)[-1]
+            return int(digits) if digits.isdigit() else 0
+
+        return sorted(entry["items"], key=msg_id)
+
     async def on_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not update.message or not update.message.photo:
             return
@@ -1081,14 +1115,29 @@ class TelegramGateway:
             file = await photo.get_file()
             path = self._media_dir / f"in_{update.effective_user.id}_{update.message.message_id}.jpg"
             await file.download_to_drive(str(path))
-            description = await self._describe_saved_image(path, caption)
-            # Surface the absolute path — the agent can pass it to tools that
-            # need the image (e.g. generate_video for image-to-video).
-            prompt = (
-                f"[User sent a photo — saved to {path}]\n"
-                f"Caption: {caption or '(none)'}\n\n"
-                f"Vision analysis:\n{description}"
-            )
+            items = await self._album(update, path, caption)
+            if not items:
+                return  # part of an album the first photo's turn will handle
+            caption = next((c for _, c in items if c), "")
+            descriptions = await asyncio.gather(
+                *(self._describe_saved_image(p, caption) for p, _ in items))
+            # Surface the absolute paths: the agent passes them to tools
+            # (send_message_to_guest, generate_video...).
+            if len(items) == 1:
+                prompt = (
+                    f"[User sent a photo — saved to {path}]\n"
+                    f"Caption: {caption or '(none)'}\n\n"
+                    f"Vision analysis:\n{descriptions[0]}"
+                )
+            else:
+                listing = "\n".join(f"{i}. {p}" for i, (p, _) in enumerate(items, 1))
+                seen = "\n\n".join(f"Photo {i}: {d}" for i, d in enumerate(descriptions, 1))
+                prompt = (
+                    f"[User sent {len(items)} photos together (one album) — saved to:\n"
+                    f"{listing}]\n"
+                    f"Caption (for all of them): {caption or '(none)'}\n\n"
+                    f"Vision analysis:\n{seen}"
+                )
             await self.session.handle_chat(
                 channel,
                 self._with_reply(update, prompt),
