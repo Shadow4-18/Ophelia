@@ -217,6 +217,50 @@ def cmd_auth_import_hermes(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_migrate(args: argparse.Namespace) -> int:
+    """Move her to a new phone: export on the old one, import + harden on the new."""
+    from ophelia import migrate
+
+    if args.migrate_action == "export":
+        if migrate.running_here() and not args.keep_running:
+            print("She's running on this phone. Stop her first so nothing happens after the "
+                  "export that the new phone won't have:\n  ophelia stop\n"
+                  "(or pass --keep-running to export anyway)")
+            return 1
+        out = migrate.export(Path(args.dest).expanduser() if args.dest else None)
+        size = out.stat().st_size / 1_000_000
+        print(f"\nSaved {out} ({size:.1f} MB).")
+        print("It includes her .env and logins: move it yourself (Quick Share, USB), don't "
+              "post it anywhere.")
+        print("\nOn the new phone (Termux, after cloning Ophelia to ~/Ophelia):")
+        print(f"  bash ~/Ophelia/scripts/pixel-setup.sh {out.name}")
+        print("\nDon't start her here again once she's running there: two copies fight over "
+              "the Telegram bot.")
+        return 0
+    if args.migrate_action == "import":
+        try:
+            archive = migrate.find_archive(args.file)
+        except FileNotFoundError as e:
+            print(e)
+            return 1
+        if migrate.running_here():
+            print("She's running on this phone right now. Stop her first: ophelia stop")
+            return 1
+        summary, todo = migrate.import_(archive)
+        print(summary)
+        if todo:
+            print("\nStill to do on this phone:")
+            for t in todo:
+                print(f"  - {t}")
+        return 0
+    if args.migrate_action == "harden":
+        results = migrate.harden()
+        for what, ok, out in results:
+            print(f"  {'ok ' if ok else 'FAILED'}  {what}" + ("" if ok or not out else f": {out}"))
+        return 0 if all(ok for _, ok, _ in results) else 1
+    return 1
+
+
 def cmd_auth_openai(args: argparse.Namespace) -> int:
     """Sign in with ChatGPT so GPT runs on the owner's ChatGPT plan."""
     from ophelia.providers import openai_oauth
@@ -1813,6 +1857,15 @@ def main(argv: list[str] | None = None) -> int:
         "--secrets", action="store_true", help="Include .env and OAuth tokens in this backup"
     )
     p_backup.set_defaults(func=cmd_backup)
+
+    p_mig2 = sub.add_parser(
+        "migrate", help="Move her to a new phone: export / import / harden (root)")
+    p_mig2.add_argument("migrate_action", choices=["export", "import", "harden"])
+    p_mig2.add_argument("file", nargs="?", help="import: archive (default: newest in Downloads)")
+    p_mig2.add_argument("--dest", help="export: folder (default: Downloads)")
+    p_mig2.add_argument("--keep-running", action="store_true",
+                        help="export while she's running (anything after it stays behind)")
+    p_mig2.set_defaults(func=cmd_migrate)
 
     p_persona = sub.add_parser(
         "persona",
