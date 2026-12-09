@@ -57,8 +57,9 @@ IDENTITY_FILES = (
     "mcp.json",
     "comfyui_workflow.json",
 )
-IDENTITY_DIRS = ("memories", "skills", "versions", "site", "voices", "evals", "data")
-SECRET_FILES = (".env", "xai_oauth.json", "hermes_auth.json", "auth.json")
+IDENTITY_DIRS = ("memories", "skills", "versions", "site", "voices", "evals", "data",
+                 "scripts")  # scripts: her own (heal_loop.sh...)
+SECRET_FILES = (".env", "xai_oauth.json", "hermes_auth.json", "auth.json", "openai_oauth.json")
 
 # Inside included dirs: bulky / replaceable / transient things to skip.
 SKIP_DIRS = {
@@ -155,18 +156,23 @@ def create_backup(
     include_secrets: bool = False,
     keep: int = 7,
     core: bool = False,
+    prefix: str = ARCHIVE_PREFIX,
+    extra_manifest: dict[str, Any] | None = None,
+    extra_files: tuple[str, ...] = (),
 ) -> Path:
     """Write a dated archive into dest_dir and prune older ones. Sync.
     ``core`` = identity + memory database only (for off-phone copies)."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     kind = "core-" if core else ""
-    out = dest_dir / f"{ARCHIVE_PREFIX}{kind}{stamp}.tar.gz"
+    out = dest_dir / f"{prefix}{kind}{stamp}.tar.gz"
     files: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="ophelia-backup-") as tmp:
         staging = Path(tmp)
         pick = _iter_core if core else _iter_sources
-        for src in pick(home, include_secrets=include_secrets):
+        sources = pick(home, include_secrets=include_secrets)
+        sources += [home / n for n in extra_files if (home / n).is_file()]
+        for src in sources:
             rel = src.relative_to(home)
             dst = staging / rel
             try:
@@ -189,13 +195,16 @@ def create_backup(
             "profile": "core" if core else "full",
             "files": files,
         }
+        if extra_manifest:
+            manifest.update(extra_manifest)
         (staging / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
         partial = out.with_suffix(".partial")
         with tarfile.open(partial, "w:gz") as tar:
             for entry in sorted(staging.iterdir()):
                 tar.add(entry, arcname=entry.name)
         partial.replace(out)
-    prune(dest_dir, keep=keep)
+    if prefix == ARCHIVE_PREFIX:
+        prune(dest_dir, keep=keep)
     log.info("backup.created", path=str(out), files=len(files), bytes=out.stat().st_size)
     return out
 
