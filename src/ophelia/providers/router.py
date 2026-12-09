@@ -29,7 +29,8 @@ ROLE_ENV: dict[ProviderRole, str] = {
     "video": "OPHELIA_PROVIDER_VIDEO",
 }
 
-VISION_CAPABLE = frozenset({"xai-oauth", "xai", "openai", "deepseek", "compat", "ollama"})
+VISION_CAPABLE = frozenset({"xai-oauth", "xai", "openai", "openai-oauth", "deepseek",
+                            "compat", "ollama"})
 
 # Image-only media providers (no chat/vision). Several are NSFW-capable.
 # See Settings.NSFW_CAPABLE_PROVIDERS for the uncensored subset.
@@ -248,6 +249,54 @@ class OpenAICompatibleBackend:
         return self._label
 
 
+OPENAI_OAUTH_FALLBACK_MODEL = "gpt-6.2-sol"  # the docs' example; used only if listing failed
+
+
+def openai_oauth_model(settings: Settings) -> str:
+    from ophelia.providers import openai_oauth
+
+    return (settings.openai_oauth_model or openai_oauth.load(settings).get("model")
+            or OPENAI_OAUTH_FALLBACK_MODEL)
+
+
+class OpenAIOAuthBackend:
+    """GPT on the owner's ChatGPT plan (providers/openai_oauth.py)."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._client = None
+
+    def provider_name(self) -> str:
+        return "openai-oauth"
+
+    def async_client(self):
+        from ophelia.providers import openai_oauth
+
+        if not openai_oauth.available(self.settings):
+            raise RuntimeError("Not signed in with ChatGPT. Run: ophelia auth openai")
+        if self._client is None:
+            self._client = openai_oauth.OAuthChatClient(self.settings, self.default_model())
+        return self._client
+
+    def default_model(self) -> str:
+        return openai_oauth_model(self.settings)
+
+    def model_for_role(self, role: ProviderRole) -> str | None:
+        s = self.settings
+        if role == "consciousness":
+            return s.openai_oauth_consciousness_model
+        if role == "reaction":
+            return s.openai_oauth_reaction_model or s.openai_oauth_consciousness_model
+        if role == "curator":
+            return s.openai_oauth_curator_model
+        if role == "vision":
+            return s.openai_oauth_vision_model
+        return None
+
+    def label(self) -> str:
+        return "GPT (ChatGPT plan)"
+
+
 class OllamaBackend:
     def __init__(self, settings: Settings, *, role: ProviderRole = "chat") -> None:
         self.settings = settings
@@ -318,6 +367,12 @@ def _xai_oauth_available(settings: Settings) -> bool:
     )
 
 
+def _openai_oauth_available(settings: Settings) -> bool:
+    from ophelia.providers import openai_oauth
+
+    return openai_oauth.available(settings)
+
+
 def _deepseek_available(settings: Settings) -> bool:
     return bool(settings.deepseek_api_key)
 
@@ -335,6 +390,8 @@ def _provider_configured_for_role(
             return bool(settings.xai_api_key or _xai_oauth_available(settings))
         if provider == "openai":
             return bool(settings.openai_api_key)
+        if provider == "openai-oauth":
+            return _openai_oauth_available(settings)
         if provider == "deepseek":
             return _deepseek_available(settings) and bool(settings.deepseek_vision_resolved())
         if provider == "compat":
@@ -362,6 +419,10 @@ def _provider_configured_for_role(
         if role in ("image", "video"):
             return False  # DeepSeek makes no images or video
         return _deepseek_available(settings)
+    if provider == "openai-oauth":
+        if role in ("image", "video"):
+            return False  # plan usage doesn't cover image generation
+        return _openai_oauth_available(settings)
     if provider == "compat":
         return bool(settings.compat_api_key and settings.compat_base_url and settings.compat_model)
     # Image-only media providers can only serve the image role.
@@ -398,6 +459,12 @@ def _provider_default_model_for_role(
         if role == "vision":
             return settings.deepseek_vision_resolved()
         return settings.deepseek_model
+    if provider == "openai-oauth":
+        if role in ("image", "video"):
+            return None
+        if role == "vision":
+            return settings.openai_oauth_vision_model or openai_oauth_model(settings)
+        return openai_oauth_model(settings)
     if provider == "compat":
         if role == "vision":
             return settings.compat_vision_model or settings.compat_model
@@ -556,6 +623,8 @@ def build_backend_for_name(settings: Settings, name: str, *, role: ProviderRole 
             label=f"OpenAI @ {settings.openai_base_url}",
             provider_name="openai",
         )
+    if n == "openai-oauth":
+        return OpenAIOAuthBackend(settings)
     if n == "deepseek":
         key = settings.deepseek_api_key
         if not key:
@@ -593,7 +662,7 @@ def build_backend_for_name(settings: Settings, name: str, *, role: ProviderRole 
     if n in IMAGE_MEDIA_PROVIDERS:
         return MediaOnlyBackend(settings, n, _image_media_model(settings, n))
     raise RuntimeError(
-        f"Unknown provider '{name}'. Use: xai-oauth, xai, ollama, openai, "
+        f"Unknown provider '{name}'. Use: xai-oauth, xai, ollama, openai, openai-oauth, "
         "deepseek, compat, pollinations, a1111, comfyui, fal, replicate, "
         "civitai, modelslab, auto"
     )

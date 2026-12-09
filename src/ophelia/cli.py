@@ -217,6 +217,76 @@ def cmd_auth_import_hermes(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_auth_openai(args: argparse.Namespace) -> int:
+    """Sign in with ChatGPT so GPT runs on the owner's ChatGPT plan."""
+    from ophelia.providers import openai_oauth
+
+    settings = Settings()
+
+    async def run() -> int:
+        try:
+            state = await openai_oauth.login(settings, port=args.port,
+                                             open_browser=not args.no_browser)
+        except Exception as e:
+            print(f"\nSign-in failed: {e}")
+            return 1
+        print(f"\nSigned in{' as ' + openai_oauth.email_of(state) if openai_oauth.email_of(state) else ''}.")
+        try:
+            models = await openai_oauth.list_models(settings)
+        except Exception as e:
+            models = []
+            print(f"(Couldn't list your models: {e})")
+        if models:
+            state = openai_oauth.load(settings)
+            if not state.get("model"):
+                state["model"] = models[0]["slug"]
+                openai_oauth.save(state, settings)
+            print("Models on your plan:")
+            for m in models:
+                mark = "  <- default" if m["slug"] == state.get("model") else ""
+                print(f"  {m['slug']}  ({m['display_name']}){mark}")
+        print("\nUse it for a role in ~/.ophelia/.env, e.g.:")
+        print("  OPHELIA_PROVIDER_CURATOR=openai-oauth")
+        print("  OPHELIA_PROVIDER_VISION=openai-oauth")
+        print("  OPHELIA_FALLBACK_PROVIDERS=deepseek   (when the plan's limit is hit)")
+        return 0
+
+    return asyncio.run(run())
+
+
+def cmd_auth_openai_status(_: argparse.Namespace) -> int:
+    import time as _time
+
+    from ophelia.providers import openai_oauth
+
+    settings = Settings()
+    st = openai_oauth.load(settings)
+    if not st:
+        print("Not signed in with ChatGPT. Run: ophelia auth openai")
+        return 1
+    print(f"Token file:  {openai_oauth.token_path(settings)}")
+    print(f"Account:     {openai_oauth.email_of(st) or '(unknown)'}")
+    print(f"Client id:   {st.get('client_id', '(none)')}")
+    print(f"Model:       {settings.openai_oauth_model or st.get('model') or '(default)'}")
+    left = float(st.get("expires_at") or 0) - _time.time()
+    print(f"Access token: {'valid ' + str(int(left // 60)) + ' min' if left > 0 else 'expired (refreshes on use)'}")
+    print(f"Refresh token: {'yes' if st.get('refresh_token') else 'NO — sign in again'}")
+    print(f"Plan usage:  {'granted' if openai_oauth.PLAN_SCOPE in str(st.get('scope', '')).split() else 'NOT granted'}")
+    return 0
+
+
+def cmd_auth_openai_logout(_: argparse.Namespace) -> int:
+    from ophelia.providers import openai_oauth
+
+    path = openai_oauth.token_path(Settings())
+    if path.exists():
+        path.unlink()
+        print("Signed out of ChatGPT (local tokens removed).")
+    else:
+        print("Not signed in.")
+    return 0
+
+
 def cmd_auth_login(_: argparse.Namespace) -> int:
     """Fresh xAI browser login via Hermes CLI, then import into Ophelia."""
     import shutil
@@ -1819,6 +1889,14 @@ def main(argv: list[str] | None = None) -> int:
     p_st = auth_sub.add_parser("set-token", help="Write a raw xAI API token")
     p_st.add_argument("token")
     p_st.set_defaults(func=cmd_auth_set_token)
+    p_oa = auth_sub.add_parser("openai", help="Sign in with ChatGPT (GPT on your ChatGPT plan)")
+    p_oa.add_argument("--port", type=int, default=1455, help="Local callback port (default 1455)")
+    p_oa.add_argument("--no-browser", action="store_true", help="Only print the sign-in link")
+    p_oa.set_defaults(func=cmd_auth_openai)
+    auth_sub.add_parser("openai-status", help="ChatGPT sign-in, token and model").set_defaults(
+        func=cmd_auth_openai_status)
+    auth_sub.add_parser("openai-logout", help="Remove the ChatGPT sign-in").set_defaults(
+        func=cmd_auth_openai_logout)
     p_ar = auth_sub.add_parser("status", help="Show OAuth files, expiry, refresh token")
     p_ar.set_defaults(func=cmd_auth_status)
     p_rf = auth_sub.add_parser("refresh", help="Refresh SuperGrok OAuth now")

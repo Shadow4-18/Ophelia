@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Provider routing: auto | xai-oauth | xai | ollama | openai | deepseek | compat
+    # Provider routing: auto | xai-oauth | xai | ollama | openai | openai-oauth | deepseek | compat
     provider: str = Field(default="ollama", alias="OPHELIA_PROVIDER")
     provider_chat: str | None = Field(default=None, alias="OPHELIA_PROVIDER_CHAT")
     provider_consciousness: str | None = Field(
@@ -106,8 +106,22 @@ class Settings(BaseSettings):
         default=None, alias="OPENAI_REACTION_MODEL"
     )
     openai_curator_model: str | None = Field(default=None, alias="OPENAI_CURATOR_MODEL")
-    openai_image_model: str = Field(default="dall-e-3", alias="OPENAI_IMAGE_MODEL")
+    openai_image_model: str = Field(default="gpt-image-1", alias="OPENAI_IMAGE_MODEL")
     openai_vision_model: str | None = Field(default=None, alias="OPENAI_VISION_MODEL")
+    # GPT on the owner's ChatGPT plan ("Sign in with ChatGPT", providers/
+    # openai_oauth.py): provider name openai-oauth, sign in with
+    # `ophelia auth openai`. Models default to the first one the account lists
+    # at sign-in. No images or video on this route.
+    openai_oauth_model: str | None = Field(default=None, alias="OPENAI_OAUTH_MODEL")
+    openai_oauth_consciousness_model: str | None = Field(
+        default=None, alias="OPENAI_OAUTH_CONSCIOUSNESS_MODEL")
+    openai_oauth_reaction_model: str | None = Field(
+        default=None, alias="OPENAI_OAUTH_REACTION_MODEL")
+    openai_oauth_curator_model: str | None = Field(
+        default=None, alias="OPENAI_OAUTH_CURATOR_MODEL")
+    openai_oauth_vision_model: str | None = Field(
+        default=None, alias="OPENAI_OAUTH_VISION_MODEL")
+    openai_oauth_token_path: str | None = Field(default=None, alias="OPENAI_OAUTH_TOKEN_PATH")
 
     # DeepSeek (OpenAI-compatible; cheap Flash model for cost-sensitive roles)
     deepseek_api_key: str | None = Field(default=None, alias="DEEPSEEK_API_KEY")
