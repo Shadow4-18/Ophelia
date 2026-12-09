@@ -1858,15 +1858,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_backup.set_defaults(func=cmd_backup)
 
-    p_mig2 = sub.add_parser(
-        "migrate", help="Move her to a new phone: export / import / harden (root)")
-    p_mig2.add_argument("migrate_action", choices=["export", "import", "harden"])
-    p_mig2.add_argument("file", nargs="?", help="import: archive (default: newest in Downloads)")
-    p_mig2.add_argument("--dest", help="export: folder (default: Downloads)")
-    p_mig2.add_argument("--keep-running", action="store_true",
-                        help="export while she's running (anything after it stays behind)")
-    p_mig2.set_defaults(func=cmd_migrate)
-
     p_persona = sub.add_parser(
         "persona",
         help="See/undo personality drift: SOUL rewrites, wiped PROMPTER, generic lessons",
@@ -1920,12 +1911,24 @@ def main(argv: list[str] | None = None) -> int:
     p_inner.add_argument("lines", nargs="?", type=int, default=40)
     p_inner.set_defaults(func=cmd_inner_tail)
 
-    p_mig = sub.add_parser("migrate", help="Import from Hermes")
+    p_mig = sub.add_parser(
+        "migrate", help="Import from Hermes, or move her to a new phone (export/import/harden)")
     mig_sub = p_mig.add_subparsers(dest="migrate_cmd", required=True)
-    p_h = mig_sub.add_parser("hermes")
+    p_h = mig_sub.add_parser("hermes", help="Import from Hermes")
     p_h.add_argument("--source", default=None, help="~/.hermes")
     p_h.add_argument("--dry-run", action="store_true")
     p_h.set_defaults(func=cmd_migrate_hermes)
+    # Moving to a new phone (ophelia/migrate.py).
+    p_mx = mig_sub.add_parser("export", help="Old phone: everything she needs, into Downloads")
+    p_mx.add_argument("--dest", help="Folder (default: Downloads)")
+    p_mx.add_argument("--keep-running", action="store_true",
+                      help="Export while she's running (anything after it stays behind)")
+    p_mx.set_defaults(func=cmd_migrate, migrate_action="export", file=None)
+    p_mi = mig_sub.add_parser("import", help="New phone: restore her from a move archive")
+    p_mi.add_argument("file", nargs="?", help="Archive (default: newest in Downloads)")
+    p_mi.set_defaults(func=cmd_migrate, migrate_action="import", dest=None, keep_running=False)
+    mig_sub.add_parser("harden", help="New phone (root): stop Android killing her").set_defaults(
+        func=cmd_migrate, migrate_action="harden", file=None, dest=None, keep_running=False)
 
     auth = sub.add_parser("auth")
     auth_sub = auth.add_subparsers(dest="auth_cmd", required=True)
