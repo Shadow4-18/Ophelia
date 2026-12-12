@@ -48,6 +48,15 @@ from ophelia.providers.router import build_provider_stack
 
 log = structlog.get_logger()
 
+
+async def _typing(chat) -> None:
+    """Show "typing…". Purely cosmetic, so it must never cost the message:
+    a Telegram timeout here used to abort the whole turn before she read it."""
+    try:
+        await asyncio.wait_for(chat.send_action("typing"), timeout=8)
+    except Exception as e:  # network blip, timeout, flood control
+        log.info("telegram.typing_failed", error=str(e) or type(e).__name__)
+
 # fcntl is POSIX-only; on Windows there's no Telegram polling in practice
 # (the phone runs Termux), so the lock becomes a no-op there.
 try:
@@ -1039,7 +1048,7 @@ class TelegramGateway:
         if channel not in pending:
             await self._reply_text(update, "Nothing to continue — I'm not mid-task.")
             return
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         await self.session.handle_chat(
             channel,
             self._with_reply(update, "continue"),
@@ -1108,7 +1117,7 @@ class TelegramGateway:
         self._remember_user(user.id)
         channel = f"telegram:{user.id}"
         log.info("telegram.photo", user=user.id, caption=caption[:80] if caption else "")
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         try:
             self._media_dir.mkdir(parents=True, exist_ok=True)
             photo = update.message.photo[-1]
@@ -1183,7 +1192,7 @@ class TelegramGateway:
         self._remember_user(user.id)
         channel = f"telegram:{user.id}"
         log.info("telegram.document", user=user.id, mime=mime, kind=kind, name=name[:80])
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         try:
             self._media_dir.mkdir(parents=True, exist_ok=True)
             ext = safe_inbound_ext(name, kind=kind)
@@ -1247,7 +1256,7 @@ class TelegramGateway:
         channel = f"telegram:{user.id}"
         log.info("telegram.audio", user=user.id, name=name[:80], seconds=audio.duration,
                  size=audio.file_size)
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         try:
             self._media_dir.mkdir(parents=True, exist_ok=True)
             from ophelia.channels.inbound_media import safe_inbound_ext
@@ -1293,7 +1302,7 @@ class TelegramGateway:
         self._remember_user(user.id)
         channel = f"telegram:{user.id}"
         log.info("telegram.video", user=user.id, caption=caption[:80] if caption else "")
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         try:
             self._media_dir.mkdir(parents=True, exist_ok=True)
             # video_note has no file_name; animation is often .mp4
@@ -1339,7 +1348,7 @@ class TelegramGateway:
         self._remember_user(user.id)
         channel = f"telegram:{user.id}"
         log.info("telegram.message", user=user.id, preview=text[:80])
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
         await self.session.handle_chat(
             channel,
             self._with_reply(update, text),
@@ -1400,7 +1409,7 @@ class TelegramGateway:
         channel = f"telegram:{user.id}"
         self.signals.last_user_message_at = time.time()
         await self.signals.set_user_talking(True)
-        await update.message.chat.send_action("typing")
+        await _typing(update.message.chat)
 
         try:
             bearer = await self._bearer()
@@ -1631,7 +1640,7 @@ class TelegramGateway:
         chat = q.message.chat if q.message and q.message.chat else None
         if chat is None:
             return
-        await chat.send_action("typing")
+        await _typing(chat)
         # Reuse the gateway's reply plumbing by routing through handle_chat with
         # callbacks that target the callback-query's chat.
         async def _reply(text: str) -> None:

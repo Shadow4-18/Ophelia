@@ -81,8 +81,30 @@ async def send(call, text: str, **kw: Any):
 
     args = send_kwargs(text)
     try:
-        return await call(**args, **kw)
+        return await _retrying(call, **args, **kw)
     except BadRequest:
         if "entities" not in args:
             raise
-        return await call(text=text[:4096], **kw)
+        return await _retrying(call, text=text[:4096], **kw)
+
+
+RETRY_DELAYS = (2.0, 5.0)
+
+
+async def _retrying(call, **kw: Any):
+    """A reply she already wrote shouldn't vanish over one network blip:
+    retry timeouts / connection errors twice before giving up. Bad requests
+    and flood control are not retried here."""
+    import asyncio
+
+    from telegram.error import BadRequest, NetworkError
+
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            return await call(**kw)
+        except BadRequest:  # a NetworkError subclass, but retrying won't help
+            raise
+        except NetworkError:
+            if delay is None:
+                raise
+            await asyncio.sleep(delay)
