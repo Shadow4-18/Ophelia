@@ -728,3 +728,55 @@ async def test_dropped_late_jobs_are_recovered_on_start(fake):
     loop.deliver_media = deliver
     assert await loop.check_once() == 1
     assert delivered[0][1] == "" and delivered[0][0][0].is_file()  # "" = the owner
+
+
+# --- detail pass (hires fix) -------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_photoreal_gets_detail_pass(fake):
+    out = await _gen(fake, "photo of a goth woman in black lace, 35mm", model="lustify")
+    assert len(fake["submitted"]) == 2
+    first, second = _input(fake, 0), _input(fake, 1)
+    assert "image" not in first
+    assert second["image"].startswith("https://blob.example/")
+    assert second["strength"] == pipeline.DETAIL_STRENGTH
+    assert second["seed"] == first["seed"] and second["prompt"] == first["prompt"]
+    assert second["width"] > first["width"] and second["height"] > first["height"]
+    assert second["width"] % 16 == 0 and max(second["width"], second["height"]) <= 2048
+    entry = _ledger(fake)[-1]
+    assert entry["detail_pass"].startswith("detail pass at")
+    assert "detail pass" in out
+
+
+@pytest.mark.asyncio
+async def test_detail_pass_off_and_anime_skipped(fake):
+    await _gen(fake, "1girl, goth vtuber, neon city")  # anime: default mode skips it
+    assert len(fake["submitted"]) == 1
+    fake["settings"].civitai_detail_pass = "off"
+    await _gen(fake, "photo of a woman, 35mm", model="lustify")
+    assert len(fake["submitted"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_detail_pass_keeps_first_image(fake, monkeypatch):
+    real = pipeline.build_input
+
+    def failing(recipe, **kw):
+        if kw.get("image_url"):
+            raise RuntimeError("upscale refused")
+        return real(recipe, **kw)
+
+    monkeypatch.setattr(pipeline, "build_input", failing)
+    out = await _gen(fake, "photo of a woman, 35mm", model="lustify")
+    entry = _ledger(fake)[-1]
+    assert entry["detail_pass"] == "detail pass failed, sent the first pass"
+    assert out.startswith("Image saved to") and len(entry["paths"]) == 1
+
+
+def test_edits_never_get_a_detail_pass():
+    from ophelia.providers.civitai.catalog import RECIPES
+    s = SimpleNamespace(civitai_detail_pass="all")
+    assert not pipeline.wants_detail_pass(s, RECIPES["lustify"], edit=True)
+    assert pipeline.wants_detail_pass(s, RECIPES["lustify"], edit=False)
+    assert pipeline.detail_size(RECIPES["lustify"], 832, 1248) == (1248, 1872)

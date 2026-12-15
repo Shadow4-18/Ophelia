@@ -497,6 +497,93 @@ async def collect_images(
     return paths, total, "; ".join(errors)
 
 
+
+# --- detail pass ------------------------------------------------------------
+
+DETAIL_SCALE = 1.5
+DETAIL_STRENGTH = 0.35  # redraws detail; composition and pose stay
+DETAIL_STEPS = 24
+DETAIL_MIN_WAIT = 45  # seconds left in the budget to bother
+
+
+def wants_detail_pass(settings: Settings, recipe: Recipe, *, edit: bool) -> bool:
+    mode = str(getattr(settings, "civitai_detail_pass", "realistic") or "off").strip().lower()
+    if mode in ("off", "false", "0", "no") or edit:
+        return False
+    if recipe.ecosystem != "sdxl" or not recipe.img2img or recipe.engine == "flux2":
+        return False
+    return mode in ("all", "on", "true", "1") or (mode == "realistic"
+                                                  and recipe.style == "realistic")
+
+
+def detail_size(recipe: Recipe, width: int, height: int) -> tuple[int, int]:
+    """1.5x on the recipe's grid, shrunk to fit its largest side."""
+    scale = min(DETAIL_SCALE, recipe.max_side / max(width, height))
+    m = recipe.size_multiple
+    return (max(m, int(width * scale) // m * m), max(m, int(height * scale) // m * m))
+
+
+async def detail_pass(
+    settings: Settings, client: Any, plan: Plan, recipe: Recipe, seed: Any,
+    paths: list[Path], artifacts_dir: Path, budget: float, mature: bool,
+) -> tuple[list[Path], list[Any], str]:
+    """(paths, costs, note). Each image redrawn at 1.5x; any that fail keep
+    their first-pass version, so this can only make the result better."""
+    width, height = detail_size(recipe, plan.width, plan.height)
+    started = _now()
+    out: list[Path] = []
+    costs: list[Any] = []
+    done = 0
+    for path in paths:
+        remaining = budget - (_now() - started)
+        if remaining < DETAIL_MIN_WAIT:
+            out.append(path)
+            continue
+        try:
+            src = await resolve_image_url(settings, str(path))
+            inp = build_input(
+                recipe, prompt=plan.prompt, width=width, height=height,
+                steps=DETAIL_STEPS, negative=plan.negative, loras=plan.loras or None,
+                quantity=1, embeddings=plan.embeddings or None, seed=seed,
+                image_url=src, strength=DETAIL_STRENGTH,
+            )
+            body: dict[str, Any] = {"steps": [{"$type": "imageGen", "input": inp}]}
+            if mature:
+                body["allowMatureContent"] = True
+            r = await client.submit(body, wait=int(min(90, remaining)), mature=mature)
+            if r.status_code >= 400:
+                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+            wf = r.json()
+            wf_id = wf.get("id") or wf.get("workflowId")
+            polls = 0
+            while not images_ready(wf):
+                if status_of(wf) in TERMINAL_BAD:
+                    raise RuntimeError(f"{status_of(wf)}: {failure_reason(wf)}")
+                left = budget - (_now() - started)
+                if left <= 0 or not wf_id:
+                    raise RuntimeError("timed out")
+                delay = _POLL_SCHEDULE[polls] if polls < len(_POLL_SCHEDULE) else 15
+                await asyncio.sleep(min(delay, max(1.0, left)))
+                polls += 1
+                wf = await client.get(wf_id) or wf
+            costs.append(cost_of(wf))
+            got, _, err = await collect_images(settings, client, wf, artifacts_dir, seed)
+            if not got:
+                raise RuntimeError(err or "no image")
+            out.append(got[0])
+            done += 1
+        except Exception as e:
+            log.warning("civitai.detail_pass_failed", error=str(e)[:300])
+            out.append(path)
+    if not done:
+        return out, costs, "detail pass failed, sent the first pass"
+    note = f"detail pass at {width}x{height}"
+    if done < len(paths):
+        note += f" ({done} of {len(paths)})"
+    log.info("civitai.detail_pass", done=done, of=len(paths), width=width, height=height)
+    return out, costs, note
+
+
 # --- run --------------------------------------------------------------------
 
 
@@ -791,6 +878,16 @@ async def run_generation(
     record["cost"] = cost_of(wf)
     if not paths:
         return fail(err)
+    if wants_detail_pass(settings, recipe, edit=bool(image_url)):
+        left = wait_total - (_now() - started)
+        paths, detail_costs, detail_note = await detail_pass(
+            settings, client, plan, recipe, seed, paths, artifacts_dir,
+            budget=max(left, 120.0), mature=req.nsfw)
+        record["detail_pass"] = detail_note
+        if detail_costs:
+            record["detail_cost"] = detail_costs
+        plan.notes.append(detail_note)
+        total = sum(p.stat().st_size for p in paths if p.exists())
     record.update(paths=[str(p) for p in paths], path=str(paths[0]), bytes=total)
     write_ledger(settings, record)
     log.info("image.saved", provider="civitai", recipe=recipe.key, model=record["model"],
