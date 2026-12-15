@@ -347,6 +347,16 @@ class Settings(BaseSettings):
             "Pony, SDXL) to auto mode's rotation."
         ),
     )
+    civitai_detail_pass: str = Field(
+        default="realistic",
+        alias="OPHELIA_CIVITAI_DETAIL_PASS",
+        description=(
+            "Second, low-strength pass at 1.5x size that redraws faces, hands and "
+            "skin without changing the picture (a hires fix). realistic: photoreal "
+            "images only (default). all: every SDXL image. off: never. About "
+            "triples the Buzz of an image."
+        ),
+    )
     civitai_negative_embeddings: bool = Field(
         default=False,
         alias="OPHELIA_CIVITAI_NEGATIVE_EMBEDDINGS",
