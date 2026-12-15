@@ -29,8 +29,8 @@ PACE_S = (150.0, 360.0)  # between rounds, randomized: not a metronome
 QUIET_FIRST_S = 60.0  # after his last message before she goes on alone
 
 _START = re.compile(
-    r"\b(?:keep (?:going|it (?:up|coming)|them coming|surprising|sending|making|at it|"
-    r"doing (?:it|that|this)|on)|"
+    r"\b(?:keep (?:going|(?:it|them|this|that|'?em) (?:up|coming|going)|surprising|"
+    r"sending|making|at it|doing (?:it|that|this)|on)|"
     r"(?:for )?as (?:long|much|many) as you (?:want|like|wish)|"
     r"(?:don'?t|dont|dint|didn'?t|do not) stop|"
     r"carry on|go wild|no limits?|"
