@@ -30,7 +30,7 @@ class _Stack:
 
 @pytest.mark.parametrize("prompt, nsfw_in, owner, nsfw_out", [
     ("goth woman, topless", False, True, True),       # explicit without the flag
-    ("her in black lingerie", True, True, False),     # suggestive: Grok first
+    ("her in black lingerie", True, True, True),      # nsfw=true never tries Grok
     ("goth woman, topless", False, False, False),     # guests never auto-upgraded
     ("fully nude on a bed", True, True, True),
 ])

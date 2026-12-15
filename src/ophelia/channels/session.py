@@ -476,6 +476,13 @@ class ChannelSession:
         treatment, an interjection into a running turn), set the turn up, let
         the director shape the reply, compose it, deliver it, clean up."""
         is_owner = self.agent.settings.is_owner_channel(channel)
+        if is_owner:
+            try:
+                from ophelia.mind import invitations
+
+                invitations.note_owner_message(self.agent.settings, text)
+            except Exception as e:
+                log.debug("invitation.note_failed", error=str(e))
         is_friend = False
         if not is_owner:
             from ophelia.channels import friends

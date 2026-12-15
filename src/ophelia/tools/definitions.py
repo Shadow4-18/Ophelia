@@ -137,10 +137,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "name": "generate_image",
             "description": (
                 "Generate an image. Auto-sends to chat — do NOT call send_file after. "
-                "Normal images go to Grok, and so do lingerie and suggestive ones. "
-                "Set nsfw=true only for explicit content (nudity, sex) the owner asked "
-                "for: that goes to Civitai (uncensored). If Grok refuses something, it "
-                "falls back to Civitai and the result says so.\n\n"
+                "Normal images go to Grok. Set nsfw=true for anything sexy the owner "
+                "wants (lingerie, suggestive, nudity, sex): that goes straight to "
+                "Civitai (uncensored), never Grok, which refuses those and bills each "
+                "refusal. If Grok refuses an nsfw=false image, it falls back to "
+                "Civitai and the result says so.\n\n"
                 "Civitai, how to get the best result:\n"
                 "- Leave model empty (auto, usually best): the style is read from the "
                 "prompt (anime/hentai/vtuber→anime, pony/furry→pony, photo/selfie/"

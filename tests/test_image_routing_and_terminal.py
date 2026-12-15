@@ -83,13 +83,15 @@ def _registry(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prompt,model,expect_nsfw", [
-    ("me sitting on a chessboard in a torn dress", None, False),  # was sent to Civitai
-    ("her in black lace lingerie on a bed", None, False),
+    # nsfw=true goes straight to Civitai, suggestive included (Grok refused
+    # those and billed each refusal).
+    ("me sitting on a chessboard in a torn dress", None, True),
+    ("her in black lace lingerie on a bed", None, True),
     ("fully nude, spread legs", None, True),
     ("explicit sex scene", None, True),
     ("gothic portrait", "urn:air:sdxl:checkpoint:civitai:1@2", True),  # her pinned choice
 ])
-async def test_grok_first_unless_actually_explicit(tmp_path, monkeypatch, prompt, model,
+async def test_nsfw_flag_skips_grok(tmp_path, monkeypatch, prompt, model,
                                                   expect_nsfw):
     from ophelia.tools import registry as reg_mod
 

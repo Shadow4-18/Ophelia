@@ -1,7 +1,6 @@
 """Dec 15 photoreal fixes: variety no longer stacks a second pose on a
 body she arranged, discovered photoreal checkpoints get photoreal
-settings, no mirror fill-ins, and Grok isn't asked again right after
-refusing."""
+settings, no mirror fill-ins, and NSFW never goes to Grok."""
 
 from __future__ import annotations
 
@@ -56,14 +55,6 @@ def test_discovered_photoreal_gets_photoreal_settings():
     assert r is not None and (r.steps, r.cfg) == (30, 4.5)
 
 
-def test_grok_skipped_after_a_refusal(tmp_path, monkeypatch):
-    monkeypatch.setattr(image_routing, "_last_censored_refusal", 0.0)
+def test_nsfw_never_goes_to_grok(tmp_path):
     job = ImageJob(prompt="a goth woman in black lace lingerie on a bed", nsfw=True)
-    s = _settings(tmp_path)
-    assert image_routing.prepare_job(s, job, is_owner=True).nsfw is False  # Grok first
-    assert image_routing.is_moderation_refusal(
-        "Error code: 400 - {'code': 'imagine:content-moderated'}")
-    image_routing.note_censored_refusal()
-    assert image_routing.prepare_job(s, job, is_owner=True).nsfw is True  # straight to Civitai
-    image_routing.note_censored_refusal(now=1.0)  # long ago
-    assert image_routing.prepare_job(s, job, is_owner=True).nsfw is False
+    assert image_routing.prepare_job(_settings(tmp_path), job, is_owner=True).nsfw is True
