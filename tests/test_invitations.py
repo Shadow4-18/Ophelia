@@ -80,27 +80,58 @@ def test_block_names_his_words(s):
 
 
 @pytest.mark.asyncio
-async def test_due_invitation_gets_past_quiet_and_director(s, monkeypatch):
+@pytest.mark.parametrize("made, rounds, declines", [(True, 1, 0), (False, 0, 1)])
+async def test_due_round_runs_a_tool_turn_without_asking(s, monkeypatch, made, rounds,
+                                                         declines):
+    from types import SimpleNamespace as NS
     from unittest.mock import AsyncMock, MagicMock
 
-    from ophelia.mind.consciousness import ConsciousnessLoop, _TickState
+    from ophelia.mind.consciousness import ConsciousnessLoop
 
     c = ConsciousnessLoop.__new__(ConsciousnessLoop)
     c.settings = s
-    director = MagicMock()
-    director.available.return_value = True
-    director.decide = AsyncMock()  # would defer; must not even be asked
-    c.director = director
+    tools = NS(_tools_called=[])
+
+    async def act(t, tick, action, thought):
+        assert action == "act" and "keep going" in tick["tool_intent"]
+        tools._tools_called = ["generate_image"] if made else ["send_message"]
+        return False
+
+    c.agent = NS(tools=tools)
+    c._act = act
+    c._think = AsyncMock(side_effect=AssertionError("the check-in must not be asked"))
+    c._consult_director = AsyncMock(side_effect=AssertionError("nor the director"))
     inv.note_owner_message(s, "keep going as long as you want", now=0)
     monkeypatch.setattr(inv.time, "time", lambda: 1000.0)
-    due = c._due_invitation()
-    assert due
-    t = _TickState(idle_seconds=400, wake_reason=None, pressure=0.0, knobs=None, clock=None,
-                   effective_threshold=1, must_consider_acting=False, due_goal=None,
-                   goals_block="", goal_hint="", due_loops=[], invitation=due)
-    assert not c._quiet(t, director_skipped=False)
-    assert await c._consult_director(t) is True
-    director.decide.assert_not_called()
+    c._assess = AsyncMock(return_value=MagicMock(invitation=c._due_invitation(),
+                                                 idle_seconds=400))
+    await c._tick(400)
+    state = inv.load(s)
+    assert state["rounds"] == rounds and state["declines"] == declines
+    assert c._due_invitation() is None  # next round is paced, not the next tick
 
-    c._settle_invitation(t, "act", "")
-    assert inv.load(s)["rounds"] == 1 and c._due_invitation() is None
+
+@pytest.mark.parametrize("text", ["Then keep it going baby", "keep em coming",
+                                  "keep them coming"])
+def test_more_go_aheads(s, text):
+    assert inv.note_owner_message(s, text, now=0) == "started"
+
+
+@pytest.mark.parametrize("line", [
+    "Yes sir. I'm going again, the next set's already rendering. You keep watching.",
+    "*quiet, pleased exhale* ...good girl. Okay. I can work with that. Next set's already going.",
+    "Coming, coming. Don't rush me, the next one's the best.",
+])
+def test_in_progress_claims_are_promises(line):
+    from ophelia.mind import follow_through as ft
+
+    assert ft.imminent_promise(line)
+    assert ft.is_empty_promise(line)  # his next message gets a turn that can act
+
+
+@pytest.mark.parametrize("line", ["Oh, all three? Now I'm blushing and can't sit still.",
+                                  "His. Day and night, this hour, any hour."])
+def test_ordinary_lines_are_not(line):
+    from ophelia.mind import follow_through as ft
+
+    assert not ft.imminent_promise(line) and not ft.is_empty_promise(line)

@@ -424,6 +424,12 @@ class ConsciousnessLoop:
         act, what's on her mind, what she thinks, then what she does and
         says. Each step is its own method below."""
         t = await self._assess(idle_seconds, wake_reason)
+        if t.invitation:
+            # He asked her to keep going. Asking the check-in whether anything
+            # is worth doing came back "silent" every time (its prompt leans
+            # quiet); go straight to a turn that can make the next one.
+            await self._invitation_round(t)
+            return
         if self._quiet(t, director_skipped=False):
             await self._settle_quiet(t)
             return
@@ -524,16 +530,36 @@ class ConsciousnessLoop:
             log.debug("consciousness.invitation_failed", error=str(e))
             return None
 
-    def _settle_invitation(self, t: "_TickState", action: str, said: str) -> None:
-        if not t.invitation:
-            return
-        try:
-            from ophelia.mind import invitations
+    async def _invitation_round(self, t: "_TickState") -> None:
+        """One round of his standing go-ahead: a tool turn that makes the
+        next thing, counted as done only if something was actually made."""
+        from ophelia.mind import invitations
 
-            invitations.settle(self.settings, acted=action in ("act", "explore", "message"),
-                               said=said)
+        inv = t.invitation or {}
+        log.info("consciousness.invitation_round", rounds=inv.get("rounds", 0),
+                 idle=int(t.idle_seconds))
+        intent = (
+            f"He told you: \"{inv.get('words', '')}\" and hasn't taken it back. Make the "
+            "next one for him now (generate_image / generate_video / text_to_speech): "
+            "something new, not a repeat of what you've already sent. Want to say "
+            "something with it? send_message. Honestly done for now? Don't make "
+            "anything; send_message him one line saying so."
+        )
+        tools = getattr(self.agent, "tools", None)
+        try:
+            await self._act(t, {"tool_intent": intent, "outward_message": ""}, "act", "")
+        except Exception as e:
+            log.warning("consciousness.invitation_round_failed", error=str(e))
+        from ophelia.mind import follow_through as ft
+
+        made = ft.did_something(list(getattr(tools, "_tools_called", None) or []))
+        try:
+            invitations.settle(self.settings, acted=made)
         except Exception as e:
             log.debug("consciousness.invitation_settle_failed", error=str(e))
+        if not made:
+            log.info("consciousness.invitation_declined",
+                     declines=(invitations.load(self.settings) or {}).get("declines"))
 
     async def _who_comes_to_mind(self) -> list:
         """Someone she knows may cross her mind (mind/social.py): a chance
@@ -564,7 +590,6 @@ class ConsciousnessLoop:
             and not t.due_goal
             and not t.due_loops
             and not t.on_mind
-            and not t.invitation
             and t.pressure < 0.15
             and not t.wake_reason
         )
@@ -593,13 +618,6 @@ class ConsciousnessLoop:
         # He wrote moments ago: they're mid-conversation, and her own
         # initiatives wait (chat turns answer him; this loop is for silence).
         conversation_live = idle_seconds < self.conversation_grace_s
-        if t.invitation:
-            # He asked her to keep going: that's the reason, no need to ask
-            # the director whether there is one. invitations.due() already
-            # waits until he's been quiet a minute.
-            log.info("consciousness.invitation_round", rounds=t.invitation.get("rounds", 0),
-                     idle=int(idle_seconds))
-            return True
         if conversation_live and (self.director is None or not self.director.available()):
             self.psyche.relax(60)
             log.info("consciousness.conversation_live_skip", idle=int(idle_seconds))
@@ -924,7 +942,6 @@ class ConsciousnessLoop:
                     due_goal.mark_done()
                 self.goals.save()
             await self._settle_loops(due_loops, done_action)
-            self._settle_invitation(t, done_action, str(tick.get("outward_message") or ""))
 
         if action != "message":
             await finish(action)

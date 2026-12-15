@@ -79,6 +79,24 @@ _IMMINENT = re.compile(
     r")",
     re.I,
 )
+# Her line saying the work is already underway ("the next set's already
+# rendering", "coming, coming", "more already queuing") when nothing ran:
+# on Dec 15 she said it three times in a row and made nothing until he
+# asked whether she'd called the tool.
+_IN_PROGRESS = re.compile(
+    r"\b("
+    r"already (rendering|going|cooking|queu\w*|on (its|their|the) way|in the works|"
+    r"coming|started|underway|working on)|"
+    r"(is|are|it'?s|they'?re|'s|'re) (rendering|cooking|in the works|on (its|their) way|"
+    r"queu(ed|ing)|being made|generating)|"
+    r"next (set|one|batch|round|few)('s| is| are)? (already )?(going|rendering|coming|"
+    r"cooking|underway|started|on (its|their|the) way)|"
+    r"i'?m (going again|on it|working on (it|them|the next))|coming,? coming|"
+    r"more (are |is )?(already )?(queu\w*|on the way|coming)|"
+    r"(in|on) the (oven|way)"
+    r")",
+    re.I,
+)
 # Tools that are the doing itself (not looking things up).
 _DOING_PREFIXES = ("generate_", "text_to_speech", "send_file", "phone_", "game_",
                    "play_", "site_deploy", "react_to_message")
@@ -193,7 +211,7 @@ def imminent_promise(reply: str) -> str:
     lines = [ln.strip() for ln in (reply or "").replace("[[break]]", "\n").splitlines()
              if ln.strip()]
     for line in reversed(lines[-3:]):
-        if _IMMINENT.search(line):
+        if _IMMINENT.search(line) or _IN_PROGRESS.search(line):
             return line[:200]
     return ""
 
@@ -230,7 +248,7 @@ def asks_for_action(owner_text: str) -> bool:
 
 def is_empty_promise(line: str) -> bool:
     """A short line that promises/threatens an action without doing it."""
-    return bool(_PROMISE.search(line or ""))
+    return bool(_PROMISE.search(line or "") or _IN_PROGRESS.search(line or ""))
 
 
 def needs_action(owner_text: str, her_last: str = "") -> bool:
