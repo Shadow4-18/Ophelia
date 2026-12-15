@@ -33,7 +33,7 @@ _BANKS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("from above", "from below", "from side", "dutch angle", "close-up",
          "cowboy shot", "full body", "upper body", "pov", "wide shot", "from behind"),
         ("low-angle shot", "overhead shot", "close-up", "full-body shot",
-         "shot from the side", "over-the-shoulder view", "wide shot", "mirror selfie"),
+         "shot from the side", "over-the-shoulder view", "wide shot"),
     ),
     "lighting": (
         ("light", "lights", "lighting", "lit", "sunlight", "sunset", "sunrise", "neon",
@@ -73,10 +73,14 @@ _BANKS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
          "smirking at the camera", "looking back over her shoulder"),
     ),
     "pose": (
-        ("sitting", "lying", "kneeling", "standing", "squatting", "leaning", "all fours",
-         "bent over", "spread", "straddling", "pose", "posing", "arched", "crossed legs",
-         "arms up", "on back", "on stomach", "on side", "stretching", "walking", "hand on",
-         "hands on"),
+        ("sitting", "sits", "seated", "lying", "lies", "laying", "kneeling", "kneels",
+         "on her knees", "on his knees", "on knees", "standing", "stands", "squatting",
+         "crouching", "leaning", "leans", "all fours", "bent over", "bending", "spread",
+         "straddling", "pose", "posing", "arched", "arching", "crossed legs",
+         "cross-legged", "legs crossed", "arms up", "on back", "on stomach", "on side",
+         "face down", "prone", "supine", "reclining", "curled", "hugging knees",
+         "stretching", "walking", "hand on", "hands on", "hands sliding", "head tipped",
+         "head back", "tipped back", "thrown back", "lounging", "sprawled"),
         ("sitting", "lying on back", "lying on stomach", "kneeling", "standing",
          "leaning forward", "arms up", "hand on own hip", "crossed legs", "arched back",
          "on side", "stretching"),
@@ -115,6 +119,17 @@ def covered(prompt: str, category: str) -> bool:
     return any(_has_word(low, w) for w in _BANKS[category][0])
 
 
+_BODY_PARTS = ("hand", "hands", "arm", "arms", "leg", "legs", "knee", "knees", "thigh",
+               "thighs", "head", "back", "hips", "hip", "shoulder", "shoulders", "elbow",
+               "elbows", "fingers", "feet", "foot")
+
+
+def arranged_body(prompt: str) -> bool:
+    """True when the prompt already says where her body parts are."""
+    low = (prompt or "").lower()
+    return any(_has_word(low, w) for w in _BODY_PARTS)
+
+
 def enabled(settings: Any) -> bool:
     v = str(getattr(settings, "civitai_variety", "on") or "on").strip().lower()
     return v not in ("off", "false", "0", "no", "fixed")
@@ -132,6 +147,11 @@ def add_variety(
     added: list[str] = []
     for category, (_, tags, phrases) in _BANKS.items():
         if covered(text, category):
+            continue
+        if category == "pose" and arranged_body(text):
+            # She already placed hands, head or legs: a second pose on top
+            # ("lying on stomach" + "on her knees, head tipped back") is what
+            # twisted bodies into impossible shapes.
             continue
         if category in ("pose", "expression") and not is_solo(text):
             # A pose or face for one person would fight the scene she

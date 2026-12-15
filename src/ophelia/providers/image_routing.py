@@ -14,6 +14,7 @@ rest. Two steps now, both pure (no network) and tested on their own:
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,6 +46,28 @@ _EXPLICIT_RE = re.compile(
 )
 
 
+# Grok's moderation refusals are billed ($0.04 each) and cost ~15s. Once it
+# has refused a suggestive image, the next ones of the night go straight to
+# Civitai instead of being refused one by one.
+GROK_COOLDOWN_S = 3 * 3600
+_last_censored_refusal = 0.0
+_MODERATION_RE = re.compile(r"moderat|content.?polic|safety|rejected", re.IGNORECASE)
+
+
+def is_moderation_refusal(error: str) -> bool:
+    return bool(_MODERATION_RE.search(error or ""))
+
+
+def note_censored_refusal(now: float | None = None) -> None:
+    global _last_censored_refusal
+    _last_censored_refusal = time.time() if now is None else now
+
+
+def grok_cooling_down(now: float | None = None) -> bool:
+    now = time.time() if now is None else now
+    return bool(_last_censored_refusal) and now - _last_censored_refusal < GROK_COOLDOWN_S
+
+
 def looks_explicit(prompt: str) -> bool:
     """True if an image prompt clearly asks for nudity/sexual content."""
     return bool(_EXPLICIT_RE.search(prompt or ""))
@@ -71,8 +94,12 @@ def prepare_job(settings: Any, job: ImageJob, *, is_owner: bool) -> ImageJob:
     # dress): those went to paid Civitai. A pinned Civitai model or an edit
     # keeps her choice; if Grok refuses, the fallback allows mature content.
     if nsfw and not looks_explicit(job.prompt) and not job.model and not job.image:
-        nsfw = False
-        log.info("generate_image.sfw_first", preview=job.prompt[:80])
+        if grok_cooling_down():
+            log.info("generate_image.grok_skipped", why="refused recently",
+                     preview=job.prompt[:80])
+        else:
+            nsfw = False
+            log.info("generate_image.sfw_first", preview=job.prompt[:80])
     changes.update(nsfw=nsfw, fallback_mature=is_owner and nsfw_tier)
     return job.but(**changes)
 

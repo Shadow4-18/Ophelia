@@ -85,6 +85,10 @@ def _recipe(entry: dict[str, Any], *, weight: float, note: str, key: str) -> Rec
     if base.key != "custom":
         return None  # already a catalog recipe
     style = str(entry.get("style", ""))
+    if style == "realistic":
+        # The generic defaults (20 steps, cfg 7) burn photoreal SDXL: plastic
+        # skin and broken anatomy. Use what the hand-picked photoreal ones use.
+        base = replace(base, steps=30, cfg=4.5 if base.family == "sdxl" else 5.0)
     return replace(
         base, key=key, label=str(entry.get("name") or air)[:60], style=style or base.style,
         pool=style, weight=weight, notes=note,
