@@ -327,6 +327,9 @@ async def run_image_job(
                 log.warning(
                     "image.attempt_exception", provider=attempt_provider, error=str(e)[:200]
                 )
+                if attempt_provider in _CENSORED_IMAGE_PROVIDERS and \
+                        image_routing.is_moderation_refusal(str(e)):
+                    image_routing.note_censored_refusal()
                 _route_ledger(settings, provider=attempt_provider, model=attempt_model,
                               ok=False, error=str(e), primary=provider, nsfw=attempt_nsfw,
                               prompt=job.prompt)
