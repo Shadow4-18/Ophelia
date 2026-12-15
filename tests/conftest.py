@@ -103,13 +103,3 @@ def _no_civitai_prompt_rewrite():
     yield
     rewrite.set_llm(None)
 
-
-@pytest.fixture(autouse=True)
-def _reset_grok_cooldown():
-    """Grok's refusal cooldown is process-wide: don't let one test's refusal
-    reroute the next test's images."""
-    from ophelia.providers import image_routing
-
-    image_routing._last_censored_refusal = 0.0
-    yield
-    image_routing._last_censored_refusal = 0.0
