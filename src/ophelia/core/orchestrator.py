@@ -514,6 +514,24 @@ class Orchestrator:
                     detail=msg,
                 )
 
+    async def _log_served_models(self) -> None:
+        """Startup log line with the exact model each role is answered by."""
+        from ophelia.providers.router import served_models
+
+        try:
+            rows = await served_models(self.stack)
+        except Exception as e:
+            log.debug("llm.served_models_failed", error=str(e))
+            return
+        for row in rows:
+            if row.get("served"):
+                log.info("llm.model_served", role=row["role"], provider=row["provider"],
+                         requested=row["requested"], served=row["served"])
+            else:
+                log.warning("llm.model_check_failed", role=row["role"],
+                            provider=row["provider"], requested=row["requested"],
+                            error=row.get("error", "no model in the response"))
+
     async def _greet_on_start(self) -> None:
         """Proactive hello when she comes online — first visible sign of autonomy.
 
@@ -818,6 +836,7 @@ class Orchestrator:
             )
         except Exception as e:
             log.debug("ophelia.media_providers_failed", error=str(e))
+        tasks.append(spawn(self._log_served_models(), name="served_models"))
         # Clean shutdown on SIGTERM/SIGINT (e.g. systemd, reboot) so psyche/drives flush.
         import signal as _signal
 

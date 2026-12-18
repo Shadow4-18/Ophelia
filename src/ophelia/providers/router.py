@@ -934,6 +934,40 @@ class ProviderStack:
         return "\n".join(lines)
 
 
+async def served_models(stack: "ProviderStack", roles=("chat", "vision"),
+                        timeout: float = 15.0) -> list[dict]:
+    """Which model the API actually answers with, per role: one 1-token call
+    each, reading the response's ``model``. A name like ``deepseek-flash``
+    is an alias the provider can move to a newer release; this shows which
+    one is behind it today."""
+    from ophelia.providers.fallback import extra_body_for
+
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for role in roles:
+        try:
+            provider, requested = stack.name(role), stack.model(role)
+        except Exception:
+            continue
+        if not requested or (provider, requested) in seen:
+            continue
+        seen.add((provider, requested))
+        row = {"role": role, "provider": provider, "requested": requested, "served": None}
+        try:
+            backend = stack.backend(role)
+            client = (await backend.async_client_fresh() if isinstance(backend, XAIBackend)
+                      else backend.async_client())
+            resp = await asyncio.wait_for(client.chat.completions.create(
+                model=requested, messages=[{"role": "user", "content": "ping"}],
+                max_tokens=1, extra_body=extra_body_for(stack.settings, provider),
+            ), timeout=timeout)
+            row["served"] = getattr(resp, "model", None) or None
+        except Exception as e:
+            row["error"] = str(e)[:160]
+        out.append(row)
+    return out
+
+
 def build_provider_stack(settings: Settings) -> ProviderStack:
     return ProviderStack(settings)
 
