@@ -41,7 +41,10 @@ class Stack:
         return False, DETAIL.replace("deepseek-v4.1-flash-1214", m)
 
 
-def test_startup_swaps_bad_name_and_tells_owner():
+def test_startup_swaps_bad_name_and_tells_owner(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPHELIA_HOME", str(tmp_path))
+    (tmp_path / ".env").write_text("DEEPSEEK_API_KEY=k\nDEEPSEEK_MODEL=deepseek-v4.1-flash-1214\n"
+                                   "DEEPSEEK_VISION_MODEL=deepseek-v4.1-flash-1214\n")
     settings = SimpleNamespace(deepseek_model="deepseek-v4.1-flash-1214",
                                deepseek_vision_model="deepseek-v4.1-flash-1214",
                                deepseek_consciousness_model=None,
@@ -57,9 +60,14 @@ def test_startup_swaps_bad_name_and_tells_owner():
     assert len(orch._startup_notes) == 1
     assert "DEEPSEEK_MODEL" in orch._startup_notes[0]
     assert "DEEPSEEK_VISION_MODEL" in orch._startup_notes[0]
+    assert "saved" in orch._startup_notes[0]
+    env = (tmp_path / ".env").read_text()
+    assert "1214" not in env and "DEEPSEEK_MODEL=deepseek-flash" in env
+    assert "DEEPSEEK_API_KEY=k" in env
 
 
-def test_other_errors_left_alone():
+def test_other_errors_left_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPHELIA_HOME", str(tmp_path))
     settings = SimpleNamespace(deepseek_model="deepseek-flash2",
                                deepseek_vision_model=None, deepseek_consciousness_model=None,
                                deepseek_reaction_model=None, deepseek_curator_model=None)

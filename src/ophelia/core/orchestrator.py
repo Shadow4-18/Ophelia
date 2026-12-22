@@ -542,10 +542,24 @@ class Orchestrator:
             setattr(self.settings, f, good)
         self.stack._backends.clear()
         env = ", ".join(f.upper() for f in changed)
-        log.warning("startup.model_replaced", bad=bad, using=good, settings=env)
-        note = (f"Heads up: DeepSeek doesn't accept the model name {bad} (set in "
-                f"{env} in ~/.ophelia/.env), so I'm running on {good} instead. "
-                f"Fix the .env so it sticks after a restart.")
+        # Save the fix too: he may not be near a terminal to edit .env, and
+        # the rejected name can only ever fail. Only lines holding exactly
+        # that name are touched.
+        saved = False
+        try:
+            from ophelia.setup.env_io import read_env_key, write_env_updates
+
+            fix = {f.upper(): good for f in changed if read_env_key(f.upper()) == bad}
+            if fix:
+                write_env_updates(fix)
+                saved = True
+        except Exception as e:
+            log.warning("startup.model_fix_not_saved", error=str(e))
+        log.warning("startup.model_replaced", bad=bad, using=good, settings=env, saved=saved)
+        note = (f"Heads up: DeepSeek doesn't accept the model name {bad} (it was in "
+                f"{env}), so I switched to {good}"
+                + (" and saved that in ~/.ophelia/.env." if saved else
+                   ". Fix ~/.ophelia/.env so it sticks after a restart."))
         if not hasattr(self, "_startup_notes"):
             self._startup_notes = []
         self._startup_notes.append(note)
