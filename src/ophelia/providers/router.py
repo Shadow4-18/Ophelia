@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import asyncio
 from pathlib import Path
 from typing import Literal, Protocol
@@ -975,3 +977,27 @@ def build_provider_stack(settings: Settings) -> ProviderStack:
 def build_backend(settings: Settings) -> LLMBackend:
     """Primary chat backend (backward compatible)."""
     return build_provider_stack(settings).backend("chat")
+
+
+_SUPPORTED = re.compile(r"supported (?:API )?model names are\s+(.+?)(?:,?\s+but\b|[.;]|$)",
+                        re.IGNORECASE)
+
+
+def suggest_model(bad: str, detail: str) -> str | None:
+    """When a provider rejects a model name and lists the ones it takes
+    ("The supported API model names are deepseek-flash, deepseek-v4-pro, but
+    you passed ..."), the closest of those: same tier (pro / flash) first."""
+    m = _SUPPORTED.search(detail or "")
+    if not m:
+        return None
+    names = [n.strip(" '\"`") for n in re.split(r",|\band\b", m.group(1))]
+    names = [n for n in names if n and " " not in n]
+    if not names:
+        return None
+    low = (bad or "").lower()
+    for tier in ("pro", "flash", "chat", "reasoner"):
+        if tier in low:
+            for n in names:
+                if tier in n.lower():
+                    return n
+    return names[0]

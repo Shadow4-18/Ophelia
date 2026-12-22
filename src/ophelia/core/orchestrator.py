@@ -513,6 +513,54 @@ class Orchestrator:
                     model=self.stack.model(role),  # type: ignore[arg-type]
                     detail=msg,
                 )
+                if await self._replace_rejected_model(role, msg):
+                    continue
+
+    # Settings that name a DeepSeek model, any of which can hold a bad name.
+    _DEEPSEEK_MODEL_FIELDS = ("deepseek_model", "deepseek_consciousness_model",
+                              "deepseek_reaction_model", "deepseek_curator_model",
+                              "deepseek_vision_model")
+
+    async def _replace_rejected_model(self, role: str, detail: str) -> bool:
+        """A model name the provider rejects stops every turn (Dec 21: a .env
+        naming deepseek-v4.1-flash-1214, which DeepSeek doesn't take, left her
+        answering every message with the 400). When the error lists the names
+        it does take, run on the closest one for now and tell the owner."""
+        from ophelia.providers.router import suggest_model
+
+        if self.stack.name(role) != "deepseek":  # type: ignore[arg-type]
+            return False
+        bad = self.stack.model(role)  # type: ignore[arg-type]
+        good = suggest_model(bad, detail)
+        if not good or good == bad:
+            return False
+        changed = [f for f in self._DEEPSEEK_MODEL_FIELDS
+                   if (getattr(self.settings, f, None) or "").strip() == bad]
+        if not changed:
+            return False
+        for f in changed:
+            setattr(self.settings, f, good)
+        self.stack._backends.clear()
+        env = ", ".join(f.upper() for f in changed)
+        log.warning("startup.model_replaced", bad=bad, using=good, settings=env)
+        note = (f"Heads up: DeepSeek doesn't accept the model name {bad} (set in "
+                f"{env} in ~/.ophelia/.env), so I'm running on {good} instead. "
+                f"Fix the .env so it sticks after a restart.")
+        if not hasattr(self, "_startup_notes"):
+            self._startup_notes = []
+        self._startup_notes.append(note)
+        return True
+
+    async def _send_startup_notes(self) -> None:
+        notes = list(getattr(self, "_startup_notes", []))
+        if not notes:
+            return
+        await asyncio.sleep(15)  # let the channels connect
+        for note in dict.fromkeys(notes):
+            try:
+                await self._notify_spontaneous(note)
+            except Exception as e:
+                log.warning("startup.note_failed", error=str(e))
 
     async def _log_served_models(self) -> None:
         """Startup log line with the exact model each role is answered by."""
@@ -639,7 +687,9 @@ class Orchestrator:
         # every single turn with a cryptic 400. Warn loudly here instead.
         await self._ensure_ollama_running()
         await self._ensure_kokoro_running()
+        self._startup_notes: list[str] = []
         await self._validate_models_at_startup()
+        spawn(self._send_startup_notes(), name="startup_notes")
 
         # Preload the Ollama vision model (if it's the vision provider) so the
         # first photo a user sends isn't a multi-second cold load. Runs in the
