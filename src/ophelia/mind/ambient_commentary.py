@@ -123,7 +123,8 @@ class AmbientCommentaryLoop:
                     f"You just glanced at your phone screen:\n{seen[:2000]}\n\n"
                     "If something catches your eye and you'd actually nudge a friend "
                     "about it, say one short line. Otherwise just let it go — no "
-                    "need to narrate or acknowledge boring UI. Silence is fine." + already,
+                    "need to narrate or acknowledge boring UI. Silence is fine: to stay "
+                    "quiet, reply with nothing at all (no note, no brackets)." + already,
                     system_extra=(
                         self.life.to_context_block()
                         + "\n\nDon't describe what's on screen. Only speak if it's "
@@ -133,7 +134,9 @@ class AmbientCommentaryLoop:
         except Exception as e:
             log.debug("ambient_commentary.turn_skip", error=str(e))
             return
-        text = (reply or "").strip()
+        from ophelia.channels.proactive_filter import strip_consciousness_tick_leak
+
+        text = strip_consciousness_tick_leak(reply or "")
         # Drop empty, SKIP-literal, or suspiciously long responses (the model
         # sometimes ignores "silence is fine" and writes a paragraph). Short
         # genuine asides pass through.

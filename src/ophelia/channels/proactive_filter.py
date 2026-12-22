@@ -202,6 +202,25 @@ def is_consciousness_tick_payload(text: str) -> bool:
     return False
 
 
+# Notes to herself the model wraps in double brackets ("[[No reply: same
+# game, nothing to say.]]") or writes as a bare "[No reply ...]" line: on
+# Dec 21 four of them went to the owner as messages. [[break]] is ours
+# (splits a reply into bubbles) and stays.
+_SELF_NOTE = re.compile(r"\[\[(?!\s*break\s*\]\])[^\[\]]*\]\]", re.IGNORECASE)
+_NO_REPLY_LINE = re.compile(
+    r"^\s*[\[(*_]+\s*(?:no reply|no response|staying (?:quiet|silent)|silent|skip(?:ping)?|"
+    r"nothing to say)\b[^\n]*[\])*_]+\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def strip_self_notes(text: str) -> str:
+    """Drop her bracketed notes to herself; "" if that was all there was."""
+    t = _SELF_NOTE.sub("", text or "")
+    t = _NO_REPLY_LINE.sub("", t)
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
 def strip_consciousness_tick_leak(text: str) -> str:
     """Remove embedded consciousness-tick JSON from an otherwise normal message.
 
@@ -209,7 +228,7 @@ def strip_consciousness_tick_leak(text: str) -> str:
     chat reply ("Sent. … {action: silent}"). Keep the human prose; drop the
     tick. Returns empty string when nothing user-facing remains.
     """
-    t = (text or "").strip()
+    t = strip_self_notes(text)
     if not t:
         return ""
     if is_consciousness_tick_payload(t):
