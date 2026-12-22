@@ -25,6 +25,7 @@ from ophelia.mind.skills import save_skill
 from ophelia.channels.media_reply import artifact_paths_in_text
 from ophelia.tools.definitions import TOOL_DEFINITIONS, all_tool_definitions  # noqa: F401
 from ophelia.tools.guest_tools import GuestToolsMixin
+from ophelia.tools.chess_tool import ChessToolMixin
 from ophelia.tools.phone_tools import (  # noqa: F401 — re-exported
     PhoneToolsMixin,
     _PHONE_SHELL_DENIED,
@@ -136,7 +137,8 @@ def _as_result(value: ImageResult | str) -> ImageResult:
     return value if isinstance(value, ImageResult) else ImageResult.from_text(str(value))
 
 
-class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ApkToolsMixin):
+class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMixin,
+                   ApkToolsMixin):
     _is_owner = _turn_state("is_owner")
     _is_friend = _turn_state("is_friend")
     # The channel of the user who sent the current turn (e.g. "telegram:111").
@@ -286,6 +288,7 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ApkToolsMix
             "phone_tap": self._phone_tap,
             "phone_calibrate_touch": self._phone_calibrate_touch,
             "phone_show_taps": self._phone_show_taps,
+            "phone_chess": self._phone_chess,
             "phone_open_app": self._phone_open_app,
             "phone_shell": self._phone_shell,
             "phone_swipe": self._phone_swipe,

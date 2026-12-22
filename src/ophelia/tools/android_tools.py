@@ -102,6 +102,33 @@ ANDROID_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "phone_chess",
+            "description": (
+                "Play chess on the phone (chess.com, lichess, ...) without aiming "
+                "by sight. It finds the board's squares in the pixels, follows the "
+                "game move by move, and taps exact squares. action=new at the start "
+                "of a game (color=white|black if needed); setup with fen=... to "
+                "join mid-game; look shows the position, whose turn and your legal "
+                "moves; move=\"Nc3\" (or \"b1c3\") plays it, checks it landed, then "
+                "waits up to wait seconds (default 20) for the reply; wait just "
+                "watches for the opponent. Use this instead of phone_tap for moves."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string",
+                               "enum": ["look", "move", "wait", "new", "setup"]},
+                    "move": {"type": "string", "description": "SAN (Nf3, O-O, e8=Q) or UCI"},
+                    "color": {"type": "string", "enum": ["white", "black"]},
+                    "fen": {"type": "string"},
+                    "wait": {"type": "number", "description": "seconds to wait for the reply (0-120)"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "phone_show_taps",
             "description": (
                 "Turn Android's 'Show taps' on/off: a dot appears wherever a touch "

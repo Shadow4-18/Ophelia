@@ -21,6 +21,8 @@ dependencies = [
     "discord.py>=2.4",
     "pillow>=10.0",
     "numpy>=1.26",
+    # phone_chess: legal moves and game tracking (pure Python).
+    "chess>=1.10",
 ]
 
 [project.scripts]
