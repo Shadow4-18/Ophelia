@@ -22,6 +22,7 @@ import structlog
 from ophelia.providers.civitai import feedback, site
 from ophelia.providers.civitai.air import base_family
 from ophelia.providers.civitai.catalog import Recipe
+from ophelia.providers.civitai.prompting import is_solo
 
 log = structlog.get_logger()
 
@@ -67,6 +68,8 @@ CONCEPTS: list[tuple[str, str, str, str, str]] = [
     (r"after sex|afterglow", "after sex", r"after ?sex", "", "effect"),
 ]
 
+_WALL = re.compile(r"against (?:the |a )?wall")
+
 _FAMILY_BASE = {"illustrious": "Illustrious", "pony": "Pony", "sdxl": "SDXL 1.0"}
 _MIN_DOWNLOADS = 2000
 _CACHE_DAYS = 7
@@ -107,8 +110,17 @@ def concepts_in(prompt: str) -> list[tuple[str, str, str]]:
 def concepts_with_groups(prompt: str) -> list[tuple[str, str, str, str]]:
     """(query, must, must_not, group), one per group, in prompt order."""
     low = (prompt or "").lower()
+    # A wall is just a place to sit when she's alone in the picture: "back
+    # against the wall" got a Standing Missionary LoRA, whose trigger word
+    # then put a man in it (Dec 24).
+    alone = is_solo(low)
+    tagged_solo = bool(re.search(r"(?<![a-z0-9])solo(?![a-z0-9])", low))
+    if alone:
+        low = _WALL.sub(" ", low)
     hits = []
     for pat, query, must, must_not, group in CONCEPTS:
+        if alone and tagged_solo and group == "position":
+            continue
         m = re.search(rf"(?<![a-z0-9])(?:{pat})(?![a-z0-9])", low)
         if m:
             hits.append((m.start(), query, must, must_not, group))

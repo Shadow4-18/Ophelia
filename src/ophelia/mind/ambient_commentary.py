@@ -35,6 +35,9 @@ def similarity(a: str, b: str) -> float:
     return len(wa & wb) / len(wa | wb)
 
 
+_LET_GO = re.compile(r"\b(?:letting|let|i'?ll let) (?:it|that|this) go\W*$", re.IGNORECASE)
+
+
 class AmbientCommentaryLoop:
     def __init__(
         self,
@@ -134,9 +137,17 @@ class AmbientCommentaryLoop:
         except Exception as e:
             log.debug("ambient_commentary.turn_skip", error=str(e))
             return
-        from ophelia.channels.proactive_filter import strip_consciousness_tick_leak
+        from ophelia.channels.proactive_filter import (
+            is_outreach_junk,
+            strip_consciousness_tick_leak,
+        )
 
         text = strip_consciousness_tick_leak(reply or "")
+        # Saying she has nothing to say ("Nothing there worth saying. Letting
+        # it go.") is her staying quiet, not a remark for him.
+        if text and (is_outreach_junk(text) or _LET_GO.search(text)):
+            log.info("ambient_commentary.stayed_quiet", preview=text[:80])
+            return
         # Drop empty, SKIP-literal, or suspiciously long responses (the model
         # sometimes ignores "silence is fine" and writes a paragraph). Short
         # genuine asides pass through.

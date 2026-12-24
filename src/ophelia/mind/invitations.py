@@ -38,6 +38,15 @@ _START = re.compile(
     r"surprise me (?:all night|more|again))\b",
     re.IGNORECASE,
 )
+# Asking for the next one while she's already going: answer it soon, don't
+# wait out the usual quiet. "I need more" got a line of talk and no picture.
+_MORE = re.compile(
+    r"\b(?:need|want|give me|gimme|send(?: me)?|show me) (?:some |even |a lot |lots )?more\b"
+    r"(?! (?:time|sleep|space|info\w*|details?|context|coffee|money|work|help))|"
+    r"^\W*(?:more|another(?: one)?|one more|again)\W*(?:please|baby|babe)?\W*$",
+    re.IGNORECASE,
+)
+MORE_FIRST_S = 15.0
 _STOP = re.compile(
     r"^\W*(?:ok(?:ay)?[,\s]+)?(?:stop|enough|that'?s (?:enough|plenty)|you can stop|"
     r"take a break|pause|hold (?:on|up)|that'?s all|we'?re done|i'?m done|goodnight|"
@@ -99,6 +108,11 @@ def note_owner_message(settings: Any, text: str, now: float | None = None) -> st
         }
         _save(settings, inv)
         log.info("invitation.started", words=body[:80])
+        return "started"
+    if inv and _MORE.search(body):
+        inv.update(renewed=now, declines=0, next_at=now + MORE_FIRST_S)
+        _save(settings, inv)
+        log.info("invitation.more", words=body[:80])
         return "started"
     if inv:
         inv["next_at"] = max(float(inv.get("next_at", 0)), now + QUIET_FIRST_S)
