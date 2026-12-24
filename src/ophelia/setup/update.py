@@ -36,6 +36,9 @@ class UpdateResult:
     restart_scheduled: bool = False
     set_aside: list[str] = field(default_factory=list)  # her local edits, stashed
     set_aside_diff: str = ""  # copy of them, to review or send over
+    kept_commits: list[str] = field(default_factory=list)  # commits made on the phone
+    kept_branch: str = ""  # where they were kept
+    kept_patch: str = ""
 
     def summary(self, *, max_chars: int = 3500) -> str:
         lines: list[str] = []
@@ -59,6 +62,13 @@ class UpdateResult:
                 + f" were set aside so the update could run. Copy: {self.set_aside_diff} "
                 "(send it over to have anything worth keeping ported); the change is "
                 "also in `git stash list`.")
+        if self.kept_commits:
+            lines.append("")
+            lines.append(
+                f"{len(self.kept_commits)} commit(s) made here weren't on GitHub: "
+                + "; ".join(self.kept_commits[:4])
+                + f". Kept on branch {self.kept_branch}, no longer in the running code. "
+                f"Copy: {self.kept_patch} (send it over to have it added properly).")
         if self.steps:
             lines.append("")
             lines.extend(self.steps[-12:])
@@ -292,6 +302,38 @@ def _set_aside(repo: Path, files: list[str]) -> Path | None:
     return out
 
 
+def _keep_local_commits(repo: Path, upstream: str, result: UpdateResult) -> str | None:
+    """When both this copy and GitHub have new commits, `pull --ff-only`
+    refuses, and so did every update after she committed a site fix (Dec 23).
+    Keep her commits on their own branch and as a patch file, then move to
+    GitHub's version. Returns an error, or None when there's nothing to say."""
+    rc, ours = _git(repo, "log", "--format=%h %s", f"{upstream}..HEAD")
+    rc2, theirs = _git(repo, "rev-list", "--count", f"HEAD..{upstream}")
+    if rc or rc2 or not ours or theirs == "0":
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    name = f"ophelia-commits-{stamp}"
+    patch = _self_edits_dir() / f"{stamp}-commits.patch"
+    rc, text = _git(repo, "log", "-p", "--reverse", f"{upstream}..HEAD")
+    if rc == 0:
+        try:
+            patch.parent.mkdir(parents=True, exist_ok=True)
+            patch.write_text(text + "\n", encoding="utf-8")
+        except OSError as e:
+            return f"couldn't save the local commits: {e}"
+        rc, text = _git(repo, "branch", name)
+    if rc != 0:  # not safely kept: leave everything as it is
+        return f"couldn't save the local commits: {text[:300]}"
+    rc, out = _git(repo, "reset", "--hard", upstream)
+    if rc != 0:
+        return f"git reset failed: {out[:300]}"
+    result.kept_commits = ours.splitlines()
+    result.kept_branch = name
+    result.kept_patch = str(patch)
+    log.info("update.kept_commits", branch=name, commits=result.kept_commits[:10])
+    return None
+
+
 def run_update(
     *,
     branch: str | None = None,
@@ -374,6 +416,11 @@ def run_update(
     cur = _current_branch(repo)
     if cur:
         pull_args.append(cur)
+    if cur == "main" and not dirty:
+        problem = _keep_local_commits(repo, f"{remote}/{cur}", result)
+        if problem:
+            result.error = problem
+            return result
     if dirty and allow_dirty:
         pull_args = ["pull", "--rebase", "--autostash", remote] + (
             [cur] if cur else []
