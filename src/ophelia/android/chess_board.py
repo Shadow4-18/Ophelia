@@ -27,12 +27,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-try:  # pure Python, but keep the rest of Ophelia working without it
+# Loaded with every tool at startup, so a missing package here must only cost
+# her chess: on Dec 24 numpy was gone from the phone and she couldn't start.
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
+try:
     import chess
-except ImportError:  # pragma: no cover - exercised on phones missing the dep
+except ImportError:
     chess = None  # type: ignore[assignment]
+
+
+def missing_packages() -> list[str]:
+    return [name for name, mod in (("numpy", np), ("chess", chess)) if mod is None]
 
 FILES = "abcdefgh"
 _TOL = 26  # colour distance that still counts as a board colour

@@ -195,15 +195,20 @@ def _dirty_files(repo: Path) -> list[str]:
 
 
 def _pip_install(repo: Path) -> tuple[int, str]:
-    pip = shutil.which("pip") or shutil.which("pip3")
-    if not pip:
-        # Fall back to python -m pip
-        return _run(
-            [sys.executable, "-m", "pip", "install", "-e", ".", "-q"],
-            cwd=repo,
-            timeout=600.0,
-        )
-    return _run([pip, "install", "-e", ".", "-q"], cwd=repo, timeout=600.0)
+    # Always the Python she runs on. The phone has two, and the `pip` on PATH
+    # belongs to the other one: packages went there and the update said ok.
+    return _run(
+        [sys.executable, "-m", "pip", "install", "-e", ".", "-q"],
+        cwd=repo,
+        timeout=600.0,
+    )
+
+
+def _starts(repo: Path) -> tuple[bool, str]:
+    """Load the updated code in a fresh process, as a restart would. Compiling
+    doesn't catch a missing package; this does."""
+    rc, out = _run([sys.executable, "-m", "ophelia", "--help"], cwd=repo, timeout=120.0)
+    return rc == 0, out
 
 
 def schedule_restart(*, delay_sec: float = 3.0) -> bool:
@@ -411,9 +416,18 @@ def run_update(
     result.steps.append(
         "pip install -e .: " + ("ok" if rc == 0 else (out or "failed")[:240])
     )
-    if rc != 0:
-        result.error = f"pip install failed: {out[:500]}"
+    pip_failed = f"pip install failed: {out[-500:]}" if rc != 0 else ""
+
+    ok, out = _starts(repo)
+    result.steps.append("start check: " + ("ok" if ok else "failed"))
+    if not ok:
+        result.error = ("The updated code doesn't start, so I'm not restarting into it: "
+                        + out[-400:] + (f"\n{pip_failed}" if pip_failed else ""))
         return result
+    # A package that wouldn't install but isn't needed to start costs a
+    # feature, not the update; the pip step above says so.
+    if pip_failed:
+        log.warning("update.pip_failed_but_starts", detail=pip_failed)
 
     result.ok = True
     # If SHAs equal and pull said up to date, mark unchanged

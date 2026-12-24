@@ -4,6 +4,7 @@ tapping exact squares (android/chess_board.py has the why)."""
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
 from pathlib import Path
 
@@ -99,9 +100,11 @@ class ChessToolMixin:
         reason = self._phone_unavailable_reason()
         if reason:
             return reason
-        if cb.chess is None:
-            return ("Chess support needs the python-chess package: "
-                    "python -m pip install chess (or run ophelia update).")
+        missing = cb.missing_packages()
+        if missing:
+            return (f"Chess needs packages that aren't installed: {', '.join(missing)}. "
+                    f"In Termux: {sys.executable} -m pip install {' '.join(missing)}, "
+                    "then restart.")
         action = (action or "look").strip().lower()
         side = {"white": "w", "w": "w", "black": "b", "b": "b"}.get((color or "").lower(), "")
         path = self._chess_path()
