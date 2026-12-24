@@ -13,9 +13,9 @@ STATIC_SRC = Path(__file__).resolve().parent / "static"
 def write_static_assets(dest_root: Path) -> None:
     dest = dest_root / "static"
     dest.mkdir(parents=True, exist_ok=True)
-    css = STATIC_SRC / "site.css"
-    if css.is_file():
-        shutil.copy2(css, dest / "site.css")
+    for f in STATIC_SRC.iterdir():
+        if f.is_file():
+            shutil.copy2(f, dest / f.name)
 
 
 def _esc(s: object) -> str:
@@ -337,7 +337,11 @@ def render_not_found(
         or "This page is not in the archive — or it is not published yet."
     )
     home_href = "/" if base_path in ("", "/") else f"{base_path.rstrip('/')}/index.html"
-    body = f"""
+    # A static host has no routes for /wiki/<slug> and friends, so those links
+    # land here; the shim sends them to the real page. Absolute path: this page
+    # is served at whatever address was missing.
+    shim = '<script src="/static/link-shim.js"></script>' if static_prefix else ""
+    body = f"""{shim}
 <header class="page-head not-found">
   <p class="glyph" aria-hidden="true">{_esc(glyph)}</p>
   <h1>Not found</h1>
