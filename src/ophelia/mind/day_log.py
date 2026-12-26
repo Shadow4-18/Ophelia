@@ -228,6 +228,12 @@ def note_tool(settings: Any, name: str, args: dict, result: str, *,
         target = args.get("slug") or args.get("path") or args.get("title")
         record(settings, "site_edit", "worked on your site", detail=_short(target, 40),
                autonomous=autonomous)
+    elif name == "project_create" and low.startswith("started"):
+        record(settings, "project", "started building something of your own",
+               detail=_short(args.get("name"), 40), autonomous=autonomous)
+    elif name == "project_save" and low.startswith("saved"):
+        record(settings, "project_work", "worked on a project of yours",
+               detail=_short(args.get("project"), 40), autonomous=autonomous)
     elif name == "phone_game_open":
         record(settings, "game", "played a game on the phone",
                detail=_short(args.get("game") or args.get("name"), 30), autonomous=autonomous)

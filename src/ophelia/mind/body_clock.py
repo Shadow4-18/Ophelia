@@ -292,7 +292,7 @@ def spend_for_tool(settings: Any, name: str) -> None:
         return
     kind = {
         "generate_image": "image", "generate_video": "video", "text_to_speech": "voice",
-        "site_deploy": "site", "phone_game_open": "game",
+        "site_deploy": "site", "project_save": "site", "phone_game_open": "game",
     }.get(name)
     if kind:
         clock.spend(kind)

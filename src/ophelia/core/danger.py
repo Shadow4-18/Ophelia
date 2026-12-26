@@ -56,6 +56,16 @@ def dangerous(command: str) -> str:
     return ""
 
 
+_KEYS = re.compile(r"OPHELIA_GITHUB_TOKEN|github_token|\.ophelia/\.env\b|/proc/[^\s/]+/environ",
+                   re.I)
+
+
+def reads_keys(command: str) -> str:
+    """Her saved keys: with the GitHub token in hand, code could publish a
+    project without asking."""
+    return "reads your saved keys and passwords" if _KEYS.search(command or "") else ""
+
+
 def dangerous_code(code: str) -> str:
     """run_code: dangerous only when the code runs a privileged shell and a
     dangerous command."""

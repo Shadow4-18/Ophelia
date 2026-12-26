@@ -90,6 +90,13 @@ class Orchestrator:
             status_parts.append(body_status)
 
         self.goals = GoalStore.load()
+        if settings.projects_enabled:
+            from ophelia.projects.workshop import add_workshop_goal
+
+            try:
+                add_workshop_goal(self.goals, settings)
+            except Exception as e:
+                log.warning("projects.goal_failed", error=str(e))
         self.games = (
             GameStore.load(
                 default_session_minutes=settings.game_session_minutes,

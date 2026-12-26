@@ -136,6 +136,7 @@ def _sections(on_phone: bool) -> list:
         ("Chat channels (Telegram / Discord)", _summary_channels, _section_channels),
         ("Memory & backups", _summary_memory, _section_memory),
         ("Public site / Cloudflare Pages", _summary_site, _section_public_site),
+        ("Her GitHub (projects)", _summary_github, _section_github),
         Header("— Check —"),
         ("Run health check", None, _section_health_check),
         ("Show checklist status", None, lambda: _show_checklist(on_phone)),
@@ -1524,6 +1525,46 @@ def _section_public_site() -> None:
             Act("Install blake3 (needed for API deploys)", _install_blake3),
         ],
         description=lambda: _site_status() + "\nThen tell her to publish a page, or run: ophelia site deploy",
+    )
+
+
+def _summary_github() -> str:
+    if not _on("OPHELIA_PROJECTS", True):
+        return "off"
+    return "token saved" if read_env_key("OPHELIA_GITHUB_TOKEN") else "no token yet"
+
+
+def _test_github() -> None:
+    from ophelia.projects.workshop import ProjectError, Workshop
+
+    s = _settings()
+    if s is None:
+        print("\n  Fix the broken settings first.")
+    else:
+        try:
+            me = asyncio.run(Workshop(s).account())
+            print(f"\n  Works. Signed in as {me['login']}.")
+        except ProjectError as e:
+            print(f"\n  {e}")
+    pause()
+
+
+def _section_github() -> None:
+    settings_screen(
+        "Her GitHub (projects)",
+        [
+            Opt("OPHELIA_GITHUB_TOKEN", "Her token", secret=True,
+                help="Make it signed in as HER, not you:\n"
+                     "  github.com/settings/tokens → Generate new token (classic)\n"
+                     "  tick repo and workflow, nothing else"),
+            Act("Test the token", _test_github),
+            Opt("OPHELIA_PROJECTS", "Workshop"),
+            Opt("OPHELIA_PROJECTS_OWN_TIME", "Works on projects on her own"),
+            Opt("OPHELIA_PROJECTS_DAILY_STEPS", "Most steps a day on her own",
+                help="Each step is one tool call, so this caps what it costs"),
+            Opt("OPHELIA_PROJECTS_DAILY_BUILDS", "Most app builds a day"),
+        ],
+        description="Everything she makes is private until you tap Allow.",
     )
 
 
