@@ -582,6 +582,29 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Her workshop: her own projects on her own GitHub account (projects/).
+    projects_enabled: bool = Field(default=True, alias="OPHELIA_PROJECTS")
+    github_token: str | None = Field(
+        default=None,
+        alias="OPHELIA_GITHUB_TOKEN",
+        description="Token of HER GitHub account (classic: repo + workflow), never the owner's",
+    )
+    projects_own_time: bool = Field(
+        default=True,
+        alias="OPHELIA_PROJECTS_OWN_TIME",
+        description="Let her work on projects on her own between chats",
+    )
+    projects_daily_steps: int = Field(
+        default=60,
+        alias="OPHELIA_PROJECTS_DAILY_STEPS",
+        description="Most project tool calls a day that she starts herself",
+    )
+    projects_daily_builds: int = Field(
+        default=12,
+        alias="OPHELIA_PROJECTS_DAILY_BUILDS",
+        description="Most app builds a day on GitHub (private repos: 2,000 free minutes/month)",
+    )
+
     # Legacy alias
     autonomy_enabled: bool | None = Field(default=None, alias="OPHELIA_AUTONOMY")
     autonomy_interval_seconds: int | None = Field(

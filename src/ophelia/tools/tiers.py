@@ -85,10 +85,11 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
     "data": frozenset({"sqlite_list_databases", "sqlite_exec"}),
     # mcp_* (MCP servers from ~/.ophelia/mcp.json) are matched by prefix.
     "mcp": frozenset(),
-    # site_*, phone_* and apk_* are matched by prefix (see group_of).
+    # site_*, phone_*, project_* and apk_* are matched by prefix (see group_of).
     "site": frozenset(),
     "phone": frozenset(),
     "apps": frozenset(),
+    "projects": frozenset(),
 }
 
 GROUP_DESCRIPTIONS: dict[str, str] = {
@@ -99,6 +100,7 @@ GROUP_DESCRIPTIONS: dict[str, str] = {
     "data": "SQLite databases",
     "mcp": "outside tools plugged in through MCP servers (mcp.json)",
     "phone": "phone body: screen, tap, swipe, apps, games, battery, notifications, vibrate",
+    "projects": "your workshop: build your own games, tools, web pages and Android apps, kept on your GitHub",
     "apps": "app library: pull installed apps off the phone, look inside them (engine, code, assets, manifest), decompile, keep notes on how they work",
 }
 
@@ -118,6 +120,8 @@ _TRIGGERS: dict[str, re.Pattern[str]] = {
         "phone": r"\b(phone|screen|tap|swipe|app|apps|game|games|play|playing|"
         r"open|scroll|battery|notification|notifications|vibrate|buzz|touch|taps|"
         r"calibrate|calibration|aim|aiming)\b",
+        "projects": r"\b(project|projects|workshop|github|repo|repos|build|building|code|coding|"
+        r"program|script|apk|bug|make (?:a|an|me) .{0,30}(?:app|game|tool))\b",
         "apps": r"\b(apk|apks|xapk|extract|decompile|decompiled|jadx|reverse[- ]engineer\w*|"
         r"manifest|dex|unity|il2cpp|godot|source code|app library|how .{0,20} works)\b",
     }.items()
@@ -133,6 +137,8 @@ def group_of(tool_name: str) -> str:
         return "phone"
     if tool_name.startswith("apk_"):
         return "apps"
+    if tool_name.startswith("project_"):
+        return "projects"
     if tool_name.startswith("mcp_"):
         return "mcp"
     for name, members in TOOL_GROUPS.items():

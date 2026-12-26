@@ -99,7 +99,7 @@ _IN_PROGRESS = re.compile(
 )
 # Tools that are the doing itself (not looking things up).
 _DOING_PREFIXES = ("generate_", "text_to_speech", "send_file", "phone_", "game_",
-                   "play_", "site_deploy", "react_to_message")
+                   "play_", "site_deploy", "project_", "react_to_message")
 
 
 # Her reply talking as if she just sent something ("Last one. And this is the

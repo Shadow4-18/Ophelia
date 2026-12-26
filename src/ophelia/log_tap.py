@@ -33,6 +33,7 @@ _NAMED_SECRET = re.compile(
 # Values that are secrets on their own.
 _BARE_SECRETS = [
     re.compile(r"\b(?:sk|xai)-[A-Za-z0-9_-]{12,}"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
     re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b"),  # Telegram bot token
 ]
 

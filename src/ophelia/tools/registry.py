@@ -18,6 +18,7 @@ from ophelia.providers.media import generate_video, run_image_job
 from ophelia.providers.router import ProviderStack, XAIBackend, build_provider_stack
 from ophelia.tools.android_tools import ANDROID_TOOL_DEFINITIONS
 from ophelia.tools.apk_tools import APK_TOOL_DEFINITIONS, ApkToolsMixin
+from ophelia.tools.project_tools import PROJECT_TOOL_DEFINITIONS, ProjectToolsMixin
 from ophelia.tools.sqlite_tools import list_ophelia_databases, run_sqlite
 from ophelia.tools.web_search import fetch_url, search_web
 from ophelia.tools.mcp_bridge import MCPBridge, load_mcp_config
@@ -138,7 +139,7 @@ def _as_result(value: ImageResult | str) -> ImageResult:
 
 
 class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMixin,
-                   ApkToolsMixin):
+                   ApkToolsMixin, ProjectToolsMixin):
     _is_owner = _turn_state("is_owner")
     _is_friend = _turn_state("is_friend")
     # The channel of the user who sent the current turn (e.g. "telegram:111").
@@ -323,6 +324,17 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMi
             "apk_decompile": self._apk_decompile,
             "apk_notes": self._apk_notes,
             "follow_up": self._follow_up,
+            "project_list": self._project_list,
+            "project_create": self._project_create,
+            "project_read": self._project_read,
+            "project_write": self._project_write,
+            "project_edit": self._project_edit,
+            "project_delete_file": self._project_delete_file,
+            "project_run": self._project_run,
+            "project_save": self._project_save,
+            "project_build": self._project_build,
+            "project_send": self._project_send,
+            "project_publish": self._project_publish,
             "follow_up_done": self._follow_up_done,
             "remember_person": self._remember_person,
         }
@@ -652,7 +664,7 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMi
             self._tools_called.append(name)
         except Exception as _err:
             log.debug("registry.dispatch_ignored", error=str(_err))
-        result = await handler(**args)
+        result = self._hide_github_token(await handler(**args))
         if capped:
             guest_caps.record(self.settings, self._current_sender_channel or "", name,
                               result if isinstance(result, str) else str(result))
@@ -1167,7 +1179,7 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMi
             return "Code too long (max 8000 chars)."
         from ophelia.core import danger, owner_approval
 
-        why = danger.dangerous_code(code)
+        why = danger.dangerous_code(code) or danger.reads_keys(code)
         if why:
             refused = await owner_approval.permit(code, why)
             if refused:
@@ -1677,6 +1689,7 @@ def _all_known_tool_names() -> set[str]:
     names = {t["function"]["name"] for t in TOOL_DEFINITIONS}
     names |= {t["function"]["name"] for t in ANDROID_TOOL_DEFINITIONS}
     names |= {t["function"]["name"] for t in APK_TOOL_DEFINITIONS}
+    names |= {t["function"]["name"] for t in PROJECT_TOOL_DEFINITIONS}
     names |= {t["function"]["name"] for t in game_tool_definitions()}
     return names
 
