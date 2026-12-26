@@ -339,3 +339,20 @@ def test_goal_is_added_once(tmp_path):
 
 def test_log_tail_when_nothing_looks_wrong():
     assert error_lines("a\nb") == "a\nb"
+
+
+@pytest.mark.parametrize("arguments", ["", "{}", '{"project": "dice"}'])
+async def test_a_call_with_parts_missing_is_handed_back(reg, arguments):
+    """Dec 26: project_run came with nothing in it; the TypeError ended her
+    turn mid-game and went to the chat."""
+    out = await reg.dispatch("project_run", arguments)
+    assert "didn't run" in out and "command" in out
+
+
+async def test_a_tool_that_breaks_doesnt_end_the_turn(reg):
+    async def boom():
+        raise RuntimeError("no " + TOKEN)
+
+    reg._handlers["project_list"] = boom
+    out = await call(reg, "project_list")
+    assert "project_list broke" in out and TOKEN not in out

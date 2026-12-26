@@ -134,6 +134,19 @@ def _known_args(handler: Any, args: dict) -> tuple[dict, list[str]]:
     return keep, sorted(k for k in args if k not in params)
 
 
+def _missing_args(handler: Any, args: dict) -> list[str]:
+    """Required parameters the call left out."""
+    import inspect
+
+    try:
+        params = inspect.signature(handler).parameters.values()
+    except (TypeError, ValueError):
+        return []
+    return [p.name for p in params
+            if p.default is inspect.Parameter.empty and p.name not in args
+            and p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)]
+
+
 def _as_result(value: ImageResult | str) -> ImageResult:
     return value if isinstance(value, ImageResult) else ImageResult.from_text(str(value))
 
@@ -652,6 +665,14 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMi
         if not isinstance(args, dict):
             return "Tool arguments must be a JSON object."
         args, dropped = _known_args(handler, args)
+        # A model sometimes sends a call with nothing in it. That's hers to
+        # redo, not a reason to end the turn with a Python error in the chat.
+        missing = _missing_args(handler, args)
+        if missing:
+            log.warning("registry.missing_args", tool=name, missing=missing,
+                        got=arguments[:200] if arguments else "")
+            return (f"Error: {name} didn't run, the call left out: {', '.join(missing)}. "
+                    "Call it again with everything filled in.")
         capped = self._guest_capped(name)
         if capped:
             from ophelia.channels import guest_caps
@@ -664,7 +685,15 @@ class ToolRegistry(GuestToolsMixin, SiteToolsMixin, PhoneToolsMixin, ChessToolMi
             self._tools_called.append(name)
         except Exception as _err:
             log.debug("registry.dispatch_ignored", error=str(_err))
-        result = self._hide_github_token(await handler(**args))
+        try:
+            result = self._hide_github_token(await handler(**args))
+        except Exception as e:
+            # One tool breaking doesn't undo the rest of the turn: she's told
+            # and carries on (the traceback goes to the log).
+            log.exception("registry.tool_crashed", tool=name)
+            result = self._hide_github_token(
+                f"Error: {name} broke ({type(e).__name__}: {str(e)[:300]}). Try it another "
+                "way, or say what went wrong.")
         if capped:
             guest_caps.record(self.settings, self._current_sender_channel or "", name,
                               result if isinstance(result, str) else str(result))
