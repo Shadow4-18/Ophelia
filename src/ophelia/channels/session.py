@@ -769,14 +769,14 @@ class ChannelSession:
                 urgency=director_decision.urgency if director_decision else None,
             )
         from ophelia.channels.proactive_filter import (
-            is_outreach_junk,
+            is_empty_reply,
             strip_consciousness_tick_leak,
         )
 
         # Models sometimes echo consciousness-tick JSON into chat replies
         # after seeing raw ticks in history. Strip before the owner sees it.
         out = strip_consciousness_tick_leak(out or "")
-        if not out or is_outreach_junk(out):
+        if is_empty_reply(out):
             out = ""
         # Only the owner's messages shape her drives/will. Guests don't.
         if is_owner:
@@ -832,18 +832,25 @@ class ChannelSession:
         reply, media_reply = turn.reply, turn.media_reply
         log_context, actions = turn.log_context, turn.actions
         from ophelia.channels.proactive_filter import (
-            is_outreach_junk,
+            is_empty_reply,
             strip_consciousness_tick_leak,
         )
 
         self.signals.last_agent_message_at = time.time()
+        sent = 0
         for i, chunk in enumerate(split_messages(out)):
             cleaned = strip_consciousness_tick_leak(chunk)
-            if not cleaned or is_outreach_junk(cleaned):
+            if is_empty_reply(cleaned):
                 continue
             if i:
                 await asyncio.sleep(1.2)
             await send(cleaned)
+            sent += 1
+        if not sent:
+            # Often fine (she reacted, or sent it with a tool); in the log so
+            # a reply that went missing can be told apart.
+            log.info("channel.no_text_sent", channel=channel,
+                     tools=list(getattr(self.agent.tools, "_tools_called", None) or [])[-5:])
         if is_owner:
             self._maybe_follow_through(
                 channel, out, reply=reply, media_reply=media_reply,

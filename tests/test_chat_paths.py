@@ -166,3 +166,17 @@ async def test_phantom_check_sees_the_reply(tmp_path):
     s, *_ = _session(tmp_path, out="here you go")
     s._catch_phantom = AsyncMock(return_value="sorry, that one failed")
     assert await _chat(s) == ["sorry, that one failed"]
+
+
+@pytest.mark.asyncio
+async def test_her_written_pitches_reach_him_whole(tmp_path):
+    from ophelia.channels.session import ChannelSession
+    from tests.test_swallowed_replies import PITCHES
+
+    for asked in ("Describe the three pitches.", "I didnt get them",
+                  "Let's make out the entire plan. Hit me with your ideas"):
+        s, agent, *_ = _session(tmp_path, out=PITCHES)
+        s._catch_phantom = ChannelSession._catch_phantom.__get__(s)
+        sent = await _chat(s, asked)
+        assert "".join("".join(sent).split()) == "".join(PITCHES.split())
+        agent.run_turn.assert_awaited_once()
