@@ -21,8 +21,11 @@ def split_messages(text: str, limit: int = MAX_MESSAGES_PER_TURN,
     parts = [p.strip() for p in _BREAK_RE.split(text or "") if p.strip()]
     if not parts:
         return [(text or "").strip() or "(no response)"]
+    if len(parts) > limit:
+        # Fewer bubbles, never less text: the rest rides in the last one.
+        parts = parts[:limit - 1] + ["\n\n".join(parts[limit - 1:])]
     out: list[str] = []
-    for part in parts[:limit]:
+    for part in parts:
         out.extend(fit(part, max_chars))
     return out
 

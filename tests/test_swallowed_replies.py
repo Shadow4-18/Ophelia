@@ -56,3 +56,10 @@ async def test_thinking_out_loud_on_her_own_time_stays_private(autonomous):
     finally:
         _AUTONOMOUS.reset(tok)
     assert sender.await_count == (0 if autonomous else 1)
+
+
+def test_more_parts_than_bubbles_loses_nothing():
+    from ophelia.channels.message_split import split_messages
+
+    out = split_messages("[[break]]".join(f"part {i}" for i in range(10)))
+    assert len(out) == 6 and all(f"part {i}" in "\n".join(out) for i in range(10))
