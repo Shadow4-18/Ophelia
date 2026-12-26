@@ -155,6 +155,20 @@ Everything above is context; your SOUL is who you are. Speak exactly like her, w
 _AUTONOMOUS = contextvars.ContextVar("ophelia_autonomous_turn", default=False)
 AUTONOMOUS_PROMPT_TYPES = ("autonomous", "autonomous_continuation")
 
+_PROJECT_ROUNDS = 60
+_PROJECT_CHANGE = re.compile(r"(?:^|\|)project_(?:write|edit|delete_file):")
+
+
+def _is_stuck(sig: str, seen: list[str]) -> bool:
+    """The same calls again within two rounds. Running the same test after
+    changing the code isn't that, nor is checking on a slow build again."""
+    if sig not in seen[-2:]:
+        return False
+    if sig.startswith("project_build:"):
+        return seen[-4:] == [sig] * 4
+    return sig == seen[-1] or not _PROJECT_CHANGE.search(seen[-1])
+
+
 _CONTINUE = object()  # _final_text: keep looping
 
 
@@ -1668,6 +1682,11 @@ class AgentLoop:
             ) from e
         _warn_if_ollama_truncated(response, provider)
         msg = response.choices[0].message
+        for tc in getattr(msg, "tool_calls", None) or []:
+            if (tc.function.arguments or "").strip() in ("", "{}"):
+                # Fine for tools without parameters; otherwise this says why.
+                log.info("tool_loop.empty_call", tool=tc.function.name,
+                         finish_reason=getattr(response.choices[0], "finish_reason", None))
         return msg
 
     def _calls_in(self, st: "_Loop", msg, round_idx: int):
@@ -1710,6 +1729,9 @@ class AgentLoop:
         max_tool_rounds, interject_here = st.max_tool_rounds, st.interject_here
         answering, seen_signatures = st.answering, st.seen_signatures
         tc_names = [tc["function"]["name"] for tc in tool_call_dicts]
+        if any(n.startswith("project_") for n in tc_names):
+            # Write, run, fix, run again: building takes more steps than chat.
+            st.max_tool_rounds = max(st.max_tool_rounds, _PROJECT_ROUNDS)
         log.info(
             "tool_loop.round",
             channel=store_channel,
@@ -1735,7 +1757,7 @@ class AgentLoop:
         # same arguments) repeated back-to-back. Bail early rather than
         # burning the rest of the budget.
         sig = self._tool_call_dicts_signature(tool_call_dicts)
-        stuck = sig in seen_signatures[-2:] if seen_signatures else False
+        stuck = _is_stuck(sig, seen_signatures)
         seen_signatures.append(sig)
 
         messages.append(
@@ -1787,8 +1809,11 @@ class AgentLoop:
                 else:
                     import json
 
-                    args = json.loads(arguments or "{}")
-                    result = await self.search_past(args.get("query", ""))
+                    try:
+                        query = str(json.loads(arguments or "{}").get("query") or "")
+                    except (json.JSONDecodeError, AttributeError):
+                        query = ""
+                    result = await self.search_past(query)
             else:
                 result = await self.tools.dispatch(name, arguments)
                 if answering and name == "send_message":

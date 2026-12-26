@@ -97,3 +97,25 @@ async def test_tool_result_reaches_the_next_round():
     agent._deliver_mid_turn_preamble.assert_awaited_with("one sec")
     second = agent._call_with_fallback.await_args_list[1].kwargs["messages"]
     assert second[-1] == {"role": "tool", "tool_call_id": "c1", "content": "it's sunny"}
+
+
+def test_testing_again_after_an_edit_is_not_stuck():
+    from ophelia.core.agent_loop import _is_stuck
+
+    run, edit = 'project_run:{"command": "python main.py"}', 'project_edit:{"old_text": "a"}'
+    assert not _is_stuck(run, [run, edit])
+    assert _is_stuck(run, [edit, run])  # nothing changed in between
+    assert _is_stuck(edit, [edit])
+    assert _is_stuck("web_search:x", ["web_search:x", "web_search:y"])
+    build = "project_build:{}"
+    assert not _is_stuck(build, [build]) and _is_stuck(build, [build] * 4)
+
+
+@pytest.mark.asyncio
+async def test_building_gets_more_rounds_than_chat():
+    agent = _agent("deepseek")
+    agent.settings.max_tool_rounds = 3
+    agent._call_with_fallback = AsyncMock(side_effect=[
+        *[_resp(tool_calls=[_tc("project_run", f'{{"command": "{i}"}}', f"c{i}")])
+          for i in range(10)], _resp(content="done")])
+    assert await _run(agent) == "done"
