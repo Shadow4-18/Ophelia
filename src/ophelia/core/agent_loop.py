@@ -2176,6 +2176,10 @@ class AgentLoop:
         text = (content or "").strip()
         if not text or text == "(no response)":
             return
+        if _AUTONOMOUS.get():
+            # On her own time this is thinking out loud ("One line to him is
+            # the honest move."); what's for him goes through send_message.
+            return
         sender = getattr(self.tools, "_message_sender", None) or getattr(
             self.tools, "proactive_sender", None
         )
@@ -2184,13 +2188,13 @@ class AgentLoop:
         try:
             from ophelia.channels.message_split import split_messages
             from ophelia.channels.proactive_filter import (
-                is_outreach_junk,
+                is_empty_reply,
                 strip_consciousness_tick_leak,
             )
 
             for chunk in split_messages(text):
                 cleaned = strip_consciousness_tick_leak(chunk)
-                if not cleaned or is_outreach_junk(cleaned):
+                if is_empty_reply(cleaned):
                     continue
                 await sender(cleaned)
         except Exception as e:

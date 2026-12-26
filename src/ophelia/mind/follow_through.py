@@ -137,8 +137,17 @@ _PICTURE = re.compile(
     r"generat\w*|draw\w*|voice (note|message)|send (me )?(one|it))\b", re.I)
 
 
+_LONG_REPLY = 400
+
+
 def claimed_delivery(reply: str, owner_text: str = "") -> str:
-    """The line where she talks as if she sent something ("" if none)."""
+    """The line where she talks as if she sent something ("" if none).
+
+    A long reply is itself what he asked for unless he asked for a picture:
+    three written game pitches were held back twice over one stray "look at
+    this" in them, and she then insisted he had them."""
+    if len(reply or "") > _LONG_REPLY and not _PICTURE.search(owner_text or ""):
+        return ""
     lines = [ln.strip() for ln in (reply or "").replace("[[break]]", "\n").splitlines()
              if ln.strip()]
     for line in lines:
@@ -191,7 +200,9 @@ def delivery_expected(owner_text: str) -> bool:
 
 def phantom_note(line: str) -> str:
     return (f"[Reality check: you just wrote \"{line}\" as if you sent them something, "
-            "but no tool ran this turn, so nothing reached them. Make exactly that thing "
+            "but no tool ran this turn, so nothing reached them. That message was held "
+            "back: they have NOT seen any of it. If what they wanted was words, write them "
+            "again now, in full. Otherwise make exactly that thing "
             "now with the right tool (generate_image, text_to_speech, send_file...). If "
             "it was already sent in an earlier turn, just say so plainly. Don't start "
             "anything else, don't blame the tool, Telegram or their phone, and don't "

@@ -48,6 +48,7 @@ _STATUS_REPORT = re.compile(
     re.IGNORECASE,
 )
 STATUS_REPORT_MAX_CHARS = 90
+META_MAX_CHARS = 240
 
 # Silent-tick status fluff: models invent these when the pulse feels like a summons.
 _TICK_STATUS_NOISE = re.compile(
@@ -263,6 +264,16 @@ def has_creative_tool_intent(text: str) -> bool:
     return bool(_CREATIVE_INTENT.search(text or ""))
 
 
+def is_empty_reply(text: str) -> bool:
+    """True if an answer to someone has nothing in it to send: empty, a
+    placeholder, or a raw tick. Wording is never a reason to drop an answer:
+    on Dec 26 the outreach filter silently ate her game pitches."""
+    t = (text or "").strip()
+    return (not t or t.lower() in _JUNK_EXACT or is_consciousness_tick_payload(t)
+            or bool(re.match(r"^\[(?:consciousness|inner)\]\s*(\(?no response\)?)?\s*$", t,
+                             re.IGNORECASE)))
+
+
 def is_outreach_junk(text: str) -> bool:
     """True if this text should not be pushed to the owner as outreach."""
     t = (text or "").strip()
@@ -275,7 +286,9 @@ def is_outreach_junk(text: str) -> bool:
         return True
     if is_consciousness_tick_payload(t):
         return True
-    if _META_KEYWORDS.search(t):
+    # Short ones only: a page about a game where "holding still" matters is
+    # not a status line.
+    if len(t) <= META_MAX_CHARS and _META_KEYWORDS.search(t):
         return True
     if len(t) <= STATUS_REPORT_MAX_CHARS and _STATUS_REPORT.search(t):
         return True
